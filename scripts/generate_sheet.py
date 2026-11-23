@@ -280,13 +280,45 @@ for i, h in enumerate(["Fecha/Hora", "Área", "Insumo", "Conteo", "Estado"]):
 for i, r in enumerate(range(62, 92)):
     src = 7 + i
     base = f'REQUISICIÓN!H{src}'
+    # base = "YYYY-MM-DD HH:MM|area|insumo|conteo|estado"
+    # el primer "|" esta en 17; FIND desde 18 localiza el 2º (tras area)
+    p_area = f'FIND("|", {base}, 18)'
+    p_item = f'FIND("|", {base}, {p_area}+1)'
+    p_count = f'FIND("|", {base}, {p_item}+1)'
     hi[f"A{r}"] = f'=IF({base}="", "", LEFT({base}, 16))'
-    hi[f"B{r}"] = f'=IF({base}="", "", MID({base}, 18, FIND("|", {base}, 18)-18))'
-    p1 = f'FIND("|", {base}, 18)'
-    p2 = f'FIND("|", {base}, {p1}+1)'
-    hi[f"C{r}"] = f'=IF({base}="", "", MID({base}, {p1}+1, {p2}-{p1}-1))'
+    hi[f"B{r}"] = f'=IF({base}="", "", MID({base}, 18, {p_area}-18))'
+    hi[f"C{r}"] = f'=IF({base}="", "", MID({base}, {p_area}+1, {p_item}-{p_area}-1))'
+    hi[f"D{r}"] = f'=IF({base}="", "", VALUE(MID({base}, {p_item}+1, {p_count}-{p_item}-1)))'
+    hi[f"E{r}"] = f'=IF({base}="", "", MID({base}, {p_count}+1, 20))'
+    # G: numero de semana ISO de la fecha (0 si fila vacia)
+    hi[f"G{r}"] = f'=IF($A{r}="", 0, WEEKNUM(DATEVALUE(LEFT($A{r}, 10)), 2))'
+    # H: 1 si fue marcado PEDIR en esa fila
+    hi[f"H{r}"] = f'=IF($E{r}="⚠️ PEDIR", 1, 0)'
 
-for col, w in {"A": 22, "B": 18, "C": 12, "D": 4, "E": 18, "F": 14, "G": 4, "H": 20, "I": 12}.items():
+# ---- TOP REQUISICIÓN POR SEMANA (selector en K60) -------------------------
+hi["J60"] = "Semana a analizar (nº)"
+hi["J60"].font = NEGRA
+hi["K60"] = "=WEEKNUM(TODAY(), 2)"
+hi["K60"].fill = AMARILLO
+hi["K60"].font = NEGRA
+for col, h in zip("KLM", ["Insumo", "Veces PEDIR", "Conteo total"]):
+    hi[f"{col}61"] = h
+    hi[f"{col}61"].font = NEGRA
+    hi[f"{col}61"].fill = AZUL
+for r in range(62, 82):
+    cfg_row = r - 58   # CONFIG fila 4 en adelante
+    hi[f"K{r}"] = f'=IF(CONFIG!H{cfg_row}="", "", CONFIG!H{cfg_row})'
+    hi[f"L{r}"] = (
+        f'=IF($K{r}="", 0, SUMPRODUCT(($G$62:$G$91=$K$60)*'
+        f'($H$62:$H$91=1)*($C$62:$C$91=$K{r})))'
+    )
+    hi[f"M{r}"] = (
+        f'=IF($K{r}="", 0, SUMPRODUCT(($G$62:$G$91=$K$60)*'
+        f'($C$62:$C$91=$K{r})*N($D$62:$D$91)))'
+    )
+
+for col, w in {"A": 22, "B": 18, "C": 12, "D": 12, "E": 14, "F": 14, "G": 8, "H": 8,
+               "I": 12, "J": 24, "K": 24, "L": 14, "M": 14}.items():
     hi.column_dimensions[col].width = w
 
 # ---------------------------------------------------------------- DASHBOARD
@@ -300,6 +332,13 @@ da["A4"], da["B4"] = "Total platos de la semana", '=SUMIFS(HISTORIAL!$C$5:$C$44,
 da["A5"], da["B5"] = "Días registrados", '=COUNTIF(HISTORIAL!$I$5:$I$35, ">0")'
 da["A6"], da["B6"] = "Mejor mesero (mes)", '=IFERROR(INDEX(HISTORIAL!$E$5:$E$24, MATCH(MAX(HISTORIAL!$F$5:$F$24), HISTORIAL!$F$5:$F$24, 0)), "sin datos")'
 da["A7"], da["B7"] = "Alertas de reposición", '=COUNTIF(REQUISICIÓN!$F$7:$F$35, "⚠️ PEDIR")'
+da["A9"], da["B9"] = "Semana analizada", '=HISTORIAL!K60'
+da["A10"], da["B10"] = "Insumo más pedido (semana)", '=IF(MAX(HISTORIAL!$L$62:$L$81)=0, "sin datos", IFERROR(INDEX(HISTORIAL!$K$62:$K$81, MATCH(MAX(HISTORIAL!$L$62:$L$81), HISTORIAL!$L$62:$L$81, 0)), "sin datos"))'
+da["A11"], da["B11"] = "Veces que se pidió", '=MAX(HISTORIAL!$L$62:$L$81)'
+for r in (9, 10, 11):
+    da[f"A{r}"].font = NEGRA
+    da[f"B{r}"].fill = VERDE
+    da[f"B{r}"].font = Font(bold=True, size=12)
 for r in range(3, 8):
     da[f"A{r}"].font = NEGRA
     da[f"B{r}"].fill = VERDE
