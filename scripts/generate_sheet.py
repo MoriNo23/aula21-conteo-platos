@@ -191,10 +191,14 @@ rq["A1"] = "REQUISICIÓN / ASISTENCIA — AULA 21"
 rq["A1"].font = TITULO
 rq["A2"] = "Elige el área, edita AMARILLO y copia la celda VERDE."
 
-rq["A3"], rq["B3"] = "Fecha/Hora conteo", "=NOW()"
+rq["A3"], rq["B3"] = "Fecha/Hora (solo encabezado)", "=NOW()"
 rq["A4"], rq["B4"] = "Área / Tipo", "Vegetales"
 rq["A4"].font = NEGRA
 rq["B4"].fill = AMARILLO
+rq["A2"] = "Edita AMARILLO. En N escribe la fecha/hora DE CADA conteo (ej. 23/11/2026 10:30). Copia la celda VERDE."
+rq["N6"] = "Fecha/Hora conteo"
+rq["N6"].font = NEGRA
+rq["N6"].fill = AZUL
 dv_area = DataValidation(type="list", formula1='"Vegetales,Panes,Proteínas,Lácteos,Secos,Bebidas,Envases,Completo,Otro"', allow_blank=True)
 rq.add_data_validation(dv_area)
 dv_area.add("B4")
@@ -220,20 +224,23 @@ for r in range(7, 36):
     rq[f"E{r}"] = f'=IF($D{r}="", "", $D{r}-$C{r})'
     rq[f"F{r}"] = f'=IF($D{r}="", "", IF($E{r}<0, "⚠️ PEDIR", "✅ OK"))'
     rq[f"G{r}"] = f'=IF(OR($A{r}="", $D{r}=""), "", $A{r} & ": " & $D{r} & " " & $B{r} & " — " & $F{r})'
-    rq[f"H{r}"] = f'=IF($G{r}="", "", TEXT($B$3, "yyyy-mm-dd hh:mm") & "|" & $B$4 & "|" & $A{r} & "|" & $D{r} & "|" & $F{r})'
+    rq[f"N{r}"].fill = AMARILLO
+    # La fecha va POR FILA (N), no en B3 compartida: si no, al cambiar B3
+    # todas las filas del historial cambian de fecha retroactivamente.
+    rq[f"H{r}"] = f'=IF(OR($G{r}="", $N{r}=""), "", TEXT($N{r}, "yyyy-mm-dd hh:mm") & "|" & $B$4 & "|" & $A{r} & "|" & $D{r} & "|" & $F{r})'
 
 lineas_rq = ','.join([f'IF(G{r}="", "", G{r}&CHAR(10))' for r in range(7, 36)])
 rq.merge_cells("A38:H43")
 rq["A38"] = (
     '="🧊 REQUISICIÓN / ASISTENCIA — AULA 21" & CHAR(10) '
-    '& "🗓️ " & TEXT(B3, "dd/mm/yyyy hh:mm") & CHAR(10) '
+    '& "🗓️ " & IF(N7="", TEXT(B3, "dd/mm/yyyy hh:mm"), TEXT(N7, "dd/mm/yyyy hh:mm")) & CHAR(10) '
     '& "📍 " & B4 & CHAR(10) & CONCATENATE(' + lineas_rq + ')'
 )
 rq["A38"].fill = VERDE
 rq["A38"].font = Font(bold=True, size=11)
 rq["A38"].alignment = Alignment(wrap_text=True, vertical="top")
 
-for col, w in {"A": 25, "B": 9, "C": 15, "D": 15, "E": 12, "F": 14, "G": 38, "H": 42, "L": 6, "M": 12}.items():
+for col, w in {"A": 25, "B": 9, "C": 15, "D": 15, "E": 12, "F": 14, "G": 38, "H": 42, "L": 6, "M": 12, "N": 20}.items():
     rq.column_dimensions[col].width = w
 rq.freeze_panes = "A7"
 
