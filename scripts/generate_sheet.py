@@ -139,7 +139,7 @@ for r in range(9, 26):
     )
     ci[f"D{r}"] = f'=IF($A{r}=""; ""; TEXT($B$4; "yyyy-mm-dd") & "|" & $A{r} & "|" & $B{r})'
 
-dv_mes = DataValidation(type="list", formula1="CONFIG!$E$4:$E$25", allow_blank=True)
+dv_mes = DataValidation(type="list", formula1="CIERRE!$J$4:$J$25", allow_blank=True)
 ci.add_data_validation(dv_mes)
 dv_mes.add("A9:A25")
 
@@ -148,7 +148,11 @@ ci["F8"], ci["G8"], ci["H8"] = "Mesero", "Platos", "Línea ordenada"
 for c in "FGH":
     ci[f"{c}8"].font = NEGRA
     ci[f"{c}8"].fill = GRIS
-ci["F9"] = "=SORT(FILTER(A9:C25; B9:B25>0); 2; FALSE)"
+ci["F9"] = '=IFERROR(SORT(FILTER(A9:C25; B9:B25>0); 2; FALSE); "")'
+
+ci["J3"] = "Meseros activos (auto)"
+ci["J3"].font = NEGRA
+ci["J4"] = '=FILTER(CONFIG!$A$4:$A; CONFIG!$B$4:$B="Mesero"; CONFIG!$C$4:$C="Activo")'
 
 ci["A27"] = "TOTAL PLATOS"
 ci["A27"].font = NEGRA
@@ -203,7 +207,7 @@ for r in range(7, 36):
     rq[f"D{r}"].fill = AMARILLO
     rq[f"E{r}"] = f'=IF($D{r}=""; ""; $D{r}-$C{r})'
     rq[f"F{r}"] = f'=IF($D{r}=""; ""; IF($E{r}<0; "⚠️ PEDIR"; "✅ OK"))'
-    rq[f"G{r}"] = f'=IF($A{r}=""; ""; $A{r} & ": " & $D{r} & " " & $B{r} & " — " & $F{r})'
+    rq[f"G{r}"] = f'=IF(OR($A{r}=""; $D{r}=""); ""; $A{r} & ": " & $D{r} & " " & $B{r} & " — " & $F{r})'
     rq[f"H{r}"] = (
         f'=IF($A{r}=""; ""; TEXT($B$3; "yyyy-mm-dd hh:mm") & "|" '
         f'& $B$4 & "|" & $A{r} & "|" & $D{r} & "|" & $F{r})'
@@ -275,7 +279,7 @@ da["A1"].font = TITULO
 da["A3"], da["B3"] = "Total platos del mes", '=SUMIFS($C$5:$C$204; $A$5:$A$204; ">="&DATE(YEAR(TODAY()); MONTH(TODAY()); 1))'
 da["A4"], da["B4"] = "Total platos de la semana", '=SUMIFS($C$5:$C$204; $A$5:$A$204; ">="&TODAY()-WEEKDAY(TODAY())+1; $A$5:$A$204; "<="&TODAY()+7-WEEKDAY(TODAY()))'
 da["A5"], da["B5"] = "Días registrados", '=COUNTIF($I$5:$I$35; ">0")'
-da["A6"], da["B6"] = "Mejor mesero (mes)", '=INDEX($E$5:$E$24; MATCH(MAX($F$5:$F$24); $F$5:$F$24; 0))'
+da["A6"], da["B6"] = "Mejor mesero (mes)", '=IFERROR(INDEX($E$5:$E$24; MATCH(MAX($F$5:$F$24); $F$5:$F$24; 0)); "sin datos")'
 da["A7"], da["B7"] = "Alertas de reposición", '=COUNTIF(REQUISICIÓN!$F$7:$F$35; "⚠️ PEDIR")'
 for r in range(3, 8):
     da[f"A{r}"].font = NEGRA
@@ -322,6 +326,14 @@ horario = """*🗓️ DÍAS LIBRES Y TURNOS (23 al 29 de noviembre)*
 for i, line in enumerate(horario.split("\n"), start=4):
     ho[f"A{i}"] = line
 ho.column_dimensions["A"].width = 100
+
+# OOXML (.xlsx) exige COMA como separador de argumentos, aunque Google Sheets
+# en español muestre punto y coma en la UI. Sin esto: Err:508 en cada fórmula.
+for ws in wb.worksheets:
+    for row in ws.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.value = cell.value.replace(";", ",")
 
 wb.save(OUT)
 print("Generado:", OUT)
