@@ -1,31 +1,35 @@
-"""Genera Aula21_Control_Sheets.xlsx (para importar a Google Sheets).
+"""Genera la planilla Aula21 para LIBREOFFICE / COLLABORA (formato ODS).
 
-Fórmulas escritas en dialecto Google Sheets. El archivo se importa en
-Google Sheets: Archivo > Importar > Subir. No necesita macros ni scripts.
+Sin FILTER/SORT/TEXTJOIN/ARRAYFORMULA/SPLIT: esas funciones no existen en
+LibreOffice y daban #¿NOMBRE?. Se usan INDEX/MATCH/COUNTIF/SUMIF, soportadas
+por LibreOffice Calc, Collabora Office, Google Sheets y Excel.
+
+Salida: Aula21_Control.ods  (y Aula21_Control.xlsx comoextra para Google Sheets)
 """
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.worksheet.datavalidation import DataValidation
 
-OUT = "/home/extra/repositorios/aula21-productividad/Aula21_Control_Sheets.xlsx"
+OUT_XLSX = "/home/extra/repositorios/aula21-productividad/Aula21_Control.xlsx"
+OUT_ODS_DIR = "/home/extra/repositorios/aula21-productividad"
 
 AMARILLO = PatternFill("solid", fgColor="FFF2CC")
 VERDE = PatternFill("solid", fgColor="D9EAD3")
 AZUL = PatternFill("solid", fgColor="CFE2F3")
 GRIS = PatternFill("solid", fgColor="EADFCF")
-NEGRA = Font(bold=True, color="000000")
+NEGRA = Font(bold=True)
 TITULO = Font(bold=True, size=14)
 
 wb = Workbook()
 
-# ---------------------------------------------------------------- CONFIG
+# ------------------------------------------------------------------ CONFIG
 cfg = wb.active
 cfg.title = "CONFIG"
 cfg.sheet_properties.tabColor = "999999"
 cfg.sheet_view.showGridLines = False
-cfg["A1"] = "CONFIG — edita solo cuando cambie el personal o el catálogo"
+cfg["A1"] = "CONFIG — edita cuando cambie personal o catálogo"
 cfg["A1"].font = TITULO
-cfg["A2"] = "Estado: Activo = aparece en el cierre | Libre = no aparece hoy (conserva historial) | Inactivo = no aparece más (conserva historial)"
+cfg["A2"] = "Estado: Activo = aparece en cierre | Libre = no aparece hoy (conserva historial) | Inactivo = no aparece más (conserva historial)"
 
 cfg["A3"], cfg["B3"], cfg["C3"], cfg["D3"] = "Nombre (comandas)", "Rol", "Estado", "Alias (otro chef)"
 for c in "ABCD":
@@ -67,12 +71,6 @@ dv_rol = DataValidation(type="list", formula1='"Mesero,Barra,Cocina,Caja,Segurid
 cfg.add_data_validation(dv_rol)
 dv_rol.add("B4:B60")
 
-# Helper: meseros activos -> alimenta el dropdown del cierre
-cfg["E3"] = "Meseros activos (auto)"
-cfg["E3"].font = NEGRA
-cfg["E4"] = '=FILTER(A4:A; B4:B="Mesero"; C4:C="Activo")'
-
-# Catálogo de insumos
 cfg["H3"], cfg["I3"], cfg["J3"] = "Insumo", "Unidad", "Categoría"
 for c in "HIJ":
     cfg[f"{c}3"].font = NEGRA
@@ -101,14 +99,25 @@ for r, it in enumerate(items, start=4):
 
 cfg["L3"] = "Categorías (dropdown)"
 cfg["L3"].font = NEGRA
-cats = ["Vegetales", "Panes", "Proteínas", "Lácteos", "Secos", "Bebidas", "Envases", "Completo", "Otro"]
-for r, c in enumerate(cats, start=4):
+for r, c in enumerate(["Vegetales", "Panes", "Proteínas", "Lácteos", "Secos", "Bebidas", "Envases", "Completo", "Otro"], start=4):
     cfg.cell(row=r, column=12, value=c)
 
-for col, w in {"A": 20, "B": 16, "C": 12, "D": 18, "E": 20, "H": 24, "I": 9, "J": 12, "L": 16}.items():
+# auxiliar M: indice secuencial de meseros ACTIVOS
+cfg["M3"] = "# Mesero activo"
+for r in range(4, 61):
+    cfg[f"M{r}"] = (
+        f'=IF(A{r}="", "", IF(AND(B{r}="Mesero", C{r}="Activo"), '
+        f'COUNTIFS($B$4:B{r}, "Mesero", $C$4:C{r}, "Activo"), ""))'
+    )
+# auxiliar N: indice secuencial de insumos por categoria
+cfg["N3"] = "# en categoria"
+for r in range(4, 61):
+    cfg[f"N{r}"] = f'=IF(H{r}="", "", COUNTIF($J$4:J{r}, J{r}))'
+
+for col, w in {"A": 20, "B": 16, "C": 12, "D": 18, "H": 24, "I": 9, "J": 12, "L": 16, "M": 14, "N": 14}.items():
     cfg.column_dimensions[col].width = w
 
-# ---------------------------------------------------------------- CIERRE
+# ------------------------------------------------------------------ CIERRE
 ci = wb.create_sheet("CIERRE")
 ci.sheet_properties.tabColor = "F6B26B"
 ci.sheet_view.showGridLines = False
@@ -117,155 +126,165 @@ ci["A1"].font = TITULO
 ci["A2"] = "Edita AMARILLO. Copia la celda VERDE y pégala en WhatsApp."
 
 ci["A3"], ci["B3"] = "Fecha/Hora real", "=NOW()"
-ci["A4"], ci["B4"] = "Fecha efectiva turno", "=IF(HOUR(B3)<5; INT(B3)-1; INT(B3))"
-ci["A5"], ci["B5"] = "Texto fecha", '=TEXT(B4; "dddd dd, mmmm yyyy")'
+ci["A4"], ci["B4"] = "Fecha efectiva turno", "=IF(HOUR(B3)<5, INT(B3)-1, INT(B3))"
+ci["A5"], ci["B5"] = "Texto fecha", '=TEXT(B4, "dddd dd, mmmm yyyy")'
 ci["B4"].number_format = "yyyy-mm-dd"
-ci["A3"].font = NEGRA
-ci["A4"].font = NEGRA
-ci["A5"].font = NEGRA
+for c in "ABC":
+    ci[f"{c}3"].font = NEGRA
 
 ci["A8"], ci["B8"], ci["C8"], ci["D8"] = "Mesero (elegir)", "Platos", "Línea WhatsApp", "Helper historial"
 for c in "ABCD":
     ci[f"{c}8"].font = NEGRA
     ci[f"{c}8"].fill = AZUL
 
+# J = numeros 1..22 ; K = nombre del mesero activo n (INDEX/MATCH sobre M)
+ci["J3"] = "N"
+ci["K3"] = "Mesero activo"
+for n in range(1, 23):
+    r = 3 + n
+    ci[f"J{r}"] = n
+    ci[f"K{r}"] = (
+        f'=IFERROR(INDEX(CONFIG!$A$4:$A$60, '
+        f'MATCH(J{r}, CONFIG!$M$4:$M$60, 0)), "")'
+    )
+
 for r in range(9, 26):
     ci[f"B{r}"].fill = AMARILLO
     ci[f"C{r}"] = (
-        f'=IF($B{r}=""; ""; IF($B{r}=0; ""; '
-        f'IF(RANK($B{r}; $B$9:$B$25; 0)=1; "🥇 "; '
-        f'IF(RANK($B{r}; $B$9:$B$25; 0)=2; "🥈 "; "🏅 ")) '
-        f'& $A{r} & ": " & $B{r} & IF($B{r}=1; " plato"; " platos")))'
+        f'=IF($B{r}="", "", IF($B{r}=0, "", '
+        f'IF(COUNTIF($B$9:$B$25, ">"&$B{r})=0, "🥇 ", '
+        f'IF(COUNTIF($B$9:$B$25, ">"&$B{r})=1, "🥈 ", "🏅 ")) '
+        f'& $A{r} & ": " & $B{r} & IF($B{r}=1, " plato", " platos")))'
     )
-    ci[f"D{r}"] = f'=IF($A{r}=""; ""; TEXT($B$4; "yyyy-mm-dd") & "|" & $A{r} & "|" & $B{r})'
+    ci[f"D{r}"] = f'=IF($A{r}="", "", TEXT($B$4, "yyyy-mm-dd") & "|" & $A{r} & "|" & $B{r})'
 
-dv_mes = DataValidation(type="list", formula1="CIERRE!$J$4:$J$25", allow_blank=True)
+dv_mes = DataValidation(type="list", formula1="CIERRE!$K$4:$K$25", allow_blank=True)
 ci.add_data_validation(dv_mes)
 dv_mes.add("A9:A25")
-
-# Tabla ordenada automáticamente (medallas ya calculadas en C)
-ci["F8"], ci["G8"], ci["H8"] = "Mesero", "Platos", "Línea ordenada"
-for c in "FGH":
-    ci[f"{c}8"].font = NEGRA
-    ci[f"{c}8"].fill = GRIS
-ci["F9"] = '=IFERROR(SORT(FILTER(A9:C25; B9:B25>0); 2; FALSE); "")'
-
-ci["J3"] = "Meseros activos (auto)"
-ci["J3"].font = NEGRA
-ci["J4"] = '=FILTER(CONFIG!$A$4:$A; CONFIG!$B$4:$B="Mesero"; CONFIG!$C$4:$C="Activo")'
 
 ci["A27"] = "TOTAL PLATOS"
 ci["A27"].font = NEGRA
 ci["B27"] = "=SUM(B9:B25)"
 ci["B27"].font = NEGRA
 
+lineas = ','.join([f'IF(C{r}="", "", C{r}&CHAR(10))' for r in range(9, 26)])
 ci.merge_cells("A29:H33")
 ci["A29"] = (
     '="📊 REPORTE DE CIERRE — AULA 21" & CHAR(10) '
     '& "🗓️ FECHA: " & B5 & CHAR(10) '
     '& "Venta total del día: " & B27 & " platos 👥" & CHAR(10) '
-    '& "CONTEO FINAL DE PLATOS VENDIDOS" & CHAR(10) '
-    '& TEXTJOIN(CHAR(10); TRUE; H9:H25)'
+    '& "CONTEO FINAL DE PLATOS VENDIDOS" & CHAR(10) & CONCATENATE(' + lineas + ')'
 )
 ci["A29"].fill = VERDE
 ci["A29"].font = Font(bold=True, size=11)
 ci["A29"].alignment = Alignment(wrap_text=True, vertical="top")
 
-for col, w in {"A": 22, "B": 11, "C": 34, "D": 30, "E": 3, "F": 16, "G": 10, "H": 34}.items():
+for col, w in {"A": 22, "B": 11, "C": 34, "D": 30, "E": 3, "F": 6, "G": 6, "H": 6, "J": 6, "K": 18}.items():
     ci.column_dimensions[col].width = w
 ci.freeze_panes = "A9"
 
-# ------------------------------------------------- REQUISICIÓN / ASISTENCIA
+# ------------------------------------------------------------- REQUISICIÓN
 rq = wb.create_sheet("REQUISICIÓN")
 rq.sheet_properties.tabColor = "6FA8DC"
 rq.sheet_view.showGridLines = False
 rq["A1"] = "REQUISICIÓN / ASISTENCIA — AULA 21"
 rq["A1"].font = TITULO
-rq["A2"] = "Elige el área, edita AMARILLO y copia la celda VERDE. El historial se llena solo."
+rq["A2"] = "Elige el área, edita AMARILLO y copia la celda VERDE."
 
 rq["A3"], rq["B3"] = "Fecha/Hora conteo", "=NOW()"
 rq["A4"], rq["B4"] = "Área / Tipo", "Vegetales"
-rq["A3"].font = NEGRA
 rq["A4"].font = NEGRA
 rq["B4"].fill = AMARILLO
 dv_area = DataValidation(type="list", formula1='"Vegetales,Panes,Proteínas,Lácteos,Secos,Bebidas,Envases,Completo,Otro"', allow_blank=True)
 rq.add_data_validation(dv_area)
 dv_area.add("B4")
 
-hdr = ["Insumo", "Unidad", "Conteo anterior", "Conteo actual", "Variación", "Estado", "Línea WhatsApp", "Helper historial"]
-for i, h in enumerate(hdr, start=1):
+for i, h in enumerate(["Insumo", "Unidad", "Conteo anterior", "Conteo actual", "Variación", "Estado", "Línea WhatsApp", "Helper historial"], start=1):
     c = rq.cell(row=6, column=i, value=h)
     c.font = NEGRA
     c.fill = AZUL
 
-# FILTER va SOLO en la fila 7: derrama hacia abajo en Google Sheets.
-rq["A7"] = '=IFERROR(FILTER(CONFIG!$H$4:$H; CONFIG!$J$4:$J=$B$4); "")'
-rq["B7"] = '=IFERROR(FILTER(CONFIG!$I$4:$I; CONFIG!$J$4:$J=$B$4); "")'
-
+# L = numero de item dentro del area (1..29) ; M = fila real en CONFIG via INDEX/MATCH doble
+rq["L6"] = "#"
+rq["M6"] = "Fila CONFIG"
 for r in range(7, 36):
+    rq[f"L{r}"] = r - 6
+    rq[f"M{r}"] = (
+        f'=IFERROR(INDEX(ROW(CONFIG!$N$4:$N$60), '
+        f'MATCH(1, INDEX((CONFIG!$N$4:$N$60=L{r})*(CONFIG!$J$4:$J$60=$B$4), 0), 0)), "")'
+    )
+    rq[f"A{r}"] = f'=IF(M{r}="", "", INDEX(CONFIG!$H$4:$H$60, M{r}-3))'
+    rq[f"B{r}"] = f'=IF(M{r}="", "", INDEX(CONFIG!$I$4:$I$60, M{r}-3))'
     rq[f"C{r}"].fill = AMARILLO
     rq[f"D{r}"].fill = AMARILLO
-    rq[f"E{r}"] = f'=IF($D{r}=""; ""; $D{r}-$C{r})'
-    rq[f"F{r}"] = f'=IF($D{r}=""; ""; IF($E{r}<0; "⚠️ PEDIR"; "✅ OK"))'
-    rq[f"G{r}"] = f'=IF(OR($A{r}=""; $D{r}=""); ""; $A{r} & ": " & $D{r} & " " & $B{r} & " — " & $F{r})'
-    rq[f"H{r}"] = (
-        f'=IF($A{r}=""; ""; TEXT($B$3; "yyyy-mm-dd hh:mm") & "|" '
-        f'& $B$4 & "|" & $A{r} & "|" & $D{r} & "|" & $F{r})'
-    )
+    rq[f"E{r}"] = f'=IF($D{r}="", "", $D{r}-$C{r})'
+    rq[f"F{r}"] = f'=IF($D{r}="", "", IF($E{r}<0, "⚠️ PEDIR", "✅ OK"))'
+    rq[f"G{r}"] = f'=IF(OR($A{r}="", $D{r}=""), "", $A{r} & ": " & $D{r} & " " & $B{r} & " — " & $F{r})'
+    rq[f"H{r}"] = f'=IF($G{r}="", "", TEXT($B$3, "yyyy-mm-dd hh:mm") & "|" & $B$4 & "|" & $A{r} & "|" & $D{r} & "|" & $F{r})'
 
+lineas_rq = ','.join([f'IF(G{r}="", "", G{r}&CHAR(10))' for r in range(7, 36)])
 rq.merge_cells("A38:H43")
 rq["A38"] = (
     '="🧊 REQUISICIÓN / ASISTENCIA — AULA 21" & CHAR(10) '
-    '& "🗓️ " & TEXT(B3; "dd/mm/yyyy hh:mm") & CHAR(10) '
-    '& "📍 " & B4 & CHAR(10) '
-    '& TEXTJOIN(CHAR(10); TRUE; G7:G35)'
+    '& "🗓️ " & TEXT(B3, "dd/mm/yyyy hh:mm") & CHAR(10) '
+    '& "📍 " & B4 & CHAR(10) & CONCATENATE(' + lineas_rq + ')'
 )
 rq["A38"].fill = VERDE
 rq["A38"].font = Font(bold=True, size=11)
 rq["A38"].alignment = Alignment(wrap_text=True, vertical="top")
 
-for col, w in {"A": 25, "B": 9, "C": 15, "D": 15, "E": 12, "F": 14, "G": 38, "H": 42}.items():
+for col, w in {"A": 25, "B": 9, "C": 15, "D": 15, "E": 12, "F": 14, "G": 38, "H": 42, "L": 6, "M": 12}.items():
     rq.column_dimensions[col].width = w
 rq.freeze_panes = "A7"
 
-# ---------------------------------------------------------------- HISTORIAL
+# --------------------------------------------------------------- HISTORIAL
 hi = wb.create_sheet("HISTORIAL")
 hi.sheet_properties.tabColor = "93C47D"
 hi.sheet_view.showGridLines = False
-hi["A1"] = "HISTORIAL — se llena solo con fórmulas (no editar)"
+hi["A1"] = "HISTORIAL — se llena solo (no editar)"
 hi["A1"].font = TITULO
 hi["A2"] = "Cada cierre y cada requisición aparece aquí automáticamente."
 
-hi["A4"], hi["B4"], hi["C4"] = "Fecha turno", "Mesero", "Platos"
-for c in "ABC":
-    hi[f"{c}4"].font = NEGRA
-    hi[f"{c}4"].fill = AZUL
-hi["A5"] = '=IFERROR(ARRAYFORMULA(SPLIT(FILTER(CIERRE!$D$9:$D$25; CIERRE!$D$9:$D$25<>""); "|")); "")'
+for col, h in zip("ABC", ["Fecha turno", "Mesero", "Platos"]):
+    hi[f"{col}4"] = h
+    hi[f"{col}4"].font = NEGRA
+    hi[f"{col}4"].fill = AZUL
+for i, r in enumerate(range(5, 45)):
+    src = 9 + i
+    hi[f"A{r}"] = f'=IF(CIERRE!D{src}="", "", LEFT(CIERRE!D{src}, 10))'
+    hi[f"B{r}"] = f'=IF(CIERRE!D{src}="", "", MID(CIERRE!D{src}, 12, FIND("|", CIERRE!D{src}, 12)-12))'
+    hi[f"C{r}"] = f'=IF(CIERRE!D{src}="", "", VALUE(MID(CIERRE!D{src}, FIND("|", CIERRE!D{src}, 12)+1, 20)))'
 
-hi["E4"], hi["F4"] = "Mesero", "Total platos"
-for c in "EF":
-    hi[f"{c}4"].font = NEGRA
-    hi[f"{c}4"].fill = AZUL
+for col, h in zip("EF", ["Mesero", "Total platos"]):
+    hi[f"{col}4"] = h
+    hi[f"{col}4"].font = NEGRA
+    hi[f"{col}4"].fill = AZUL
 for r in range(5, 25):
-    hi[f"E{r}"] = f'=IF(CONFIG!A{r}=""; ""; CONFIG!A{r})'
-    hi[f"F{r}"] = f'=IF($E{r}=""; ""; SUMIF($B$5:$B$204; $E{r}; $C$5:$C$204))'
+    hi[f"E{r}"] = f'=IF(CONFIG!A{r-1}="", "", CONFIG!A{r-1})'
+    hi[f"F{r}"] = f'=SUMIF($B$5:$B$44, $E{r}, $C$5:$C$44)'
 
-hi["H4"], hi["I4"] = "Fecha (mes actual)", "Platos"
-for c in "HI":
-    hi[f"{c}4"].font = NEGRA
-    hi[f"{c}4"].fill = AZUL
+for col, h in zip("HI", ["Fecha (mes actual)", "Platos"]):
+    hi[f"{col}4"] = h
+    hi[f"{col}4"].font = NEGRA
+    hi[f"{col}4"].fill = AZUL
 for r in range(5, 36):
-    hi[f"H{r}"] = f"=DATE(YEAR(TODAY()); MONTH(TODAY()); {r-4})"
+    hi[f"H{r}"] = f"=DATE(YEAR(TODAY()), MONTH(TODAY()), {r-4})"
     hi[f"H{r}"].number_format = "yyyy-mm-dd"
-    hi[f"I{r}"] = f'=SUMIF($A$5:$A$204; $H{r}; $C$5:$C$204)'
+    hi[f"I{r}"] = f'=SUMIF($A$5:$A$44, $H{r}, $C$5:$C$44)'
 
 hi["A60"] = "REQUISICIONES / ASISTENCIA"
 hi["A60"].font = NEGRA
-hi["A61"], hi["B61"], hi["C61"], hi["D61"], hi["E61"] = "Fecha/Hora", "Área", "Insumo", "Conteo", "Estado"
-for c in "ABCDE":
-    hi[f"{c}61"].font = NEGRA
-    hi[f"{c}61"].fill = AZUL
-hi["A62"] = '=IFERROR(ARRAYFORMULA(SPLIT(FILTER(REQUISICIÓN!$H$7:$H$35; REQUISICIÓN!$H$7:$H$35<>""); "|")); "")'
+for i, h in enumerate(["Fecha/Hora", "Área", "Insumo", "Conteo", "Estado"]):
+    hi.cell(row=61, column=1+i, value=h).font = NEGRA
+    hi.cell(row=61, column=1+i).fill = AZUL
+for i, r in enumerate(range(62, 92)):
+    src = 7 + i
+    base = f'REQUISICIÓN!H{src}'
+    hi[f"A{r}"] = f'=IF({base}="", "", LEFT({base}, 16))'
+    hi[f"B{r}"] = f'=IF({base}="", "", MID({base}, 18, FIND("|", {base}, 18)-18))'
+    p1 = f'FIND("|", {base}, 18)'
+    p2 = f'FIND("|", {base}, {p1}+1)'
+    hi[f"C{r}"] = f'=IF({base}="", "", MID({base}, {p1}+1, {p2}-{p1}-1))'
 
 for col, w in {"A": 22, "B": 18, "C": 12, "D": 4, "E": 18, "F": 14, "G": 4, "H": 20, "I": 12}.items():
     hi.column_dimensions[col].width = w
@@ -276,11 +295,11 @@ da.sheet_properties.tabColor = "8E7CC3"
 da.sheet_view.showGridLines = False
 da["A1"] = "DASHBOARD AULA 21"
 da["A1"].font = TITULO
-da["A3"], da["B3"] = "Total platos del mes", '=SUMIFS($C$5:$C$204; $A$5:$A$204; ">="&DATE(YEAR(TODAY()); MONTH(TODAY()); 1))'
-da["A4"], da["B4"] = "Total platos de la semana", '=SUMIFS($C$5:$C$204; $A$5:$A$204; ">="&TODAY()-WEEKDAY(TODAY())+1; $A$5:$A$204; "<="&TODAY()+7-WEEKDAY(TODAY()))'
-da["A5"], da["B5"] = "Días registrados", '=COUNTIF($I$5:$I$35; ">0")'
-da["A6"], da["B6"] = "Mejor mesero (mes)", '=IFERROR(INDEX($E$5:$E$24; MATCH(MAX($F$5:$F$24); $F$5:$F$24; 0)); "sin datos")'
-da["A7"], da["B7"] = "Alertas de reposición", '=COUNTIF(REQUISICIÓN!$F$7:$F$35; "⚠️ PEDIR")'
+da["A3"], da["B3"] = "Total platos del mes", '=SUMIFS(HISTORIAL!$C$5:$C$44, HISTORIAL!$A$5:$A$44, ">="&DATE(YEAR(TODAY()), MONTH(TODAY()), 1))'
+da["A4"], da["B4"] = "Total platos de la semana", '=SUMIFS(HISTORIAL!$C$5:$C$44, HISTORIAL!$A$5:$A$44, ">="&TODAY()-WEEKDAY(TODAY())+1, HISTORIAL!$A$5:$A$44, "<="&TODAY()+7-WEEKDAY(TODAY()))'
+da["A5"], da["B5"] = "Días registrados", '=COUNTIF(HISTORIAL!$I$5:$I$35, ">0")'
+da["A6"], da["B6"] = "Mejor mesero (mes)", '=IFERROR(INDEX(HISTORIAL!$E$5:$E$24, MATCH(MAX(HISTORIAL!$F$5:$F$24), HISTORIAL!$F$5:$F$24, 0)), "sin datos")'
+da["A7"], da["B7"] = "Alertas de reposición", '=COUNTIF(REQUISICIÓN!$F$7:$F$35, "⚠️ PEDIR")'
 for r in range(3, 8):
     da[f"A{r}"].font = NEGRA
     da[f"B{r}"].fill = VERDE
@@ -294,7 +313,7 @@ ho.sheet_properties.tabColor = "CCCCCC"
 ho.sheet_view.showGridLines = False
 ho["A1"] = "HORARIO — SOLO REFERENCIA (lo pasa el otro chef)"
 ho["A1"].font = TITULO
-ho["A2"] = "Esta pestaña NO alimenta ninguna fórmula. Se reemplaza cada semana. El conteo usa CONFIG + elección diaria en CIERRE."
+ho["A2"] = "No alimenta fórmulas. Se reemplaza cada semana. El conteo usa CONFIG + elección diaria en CIERRE."
 horario = """*🗓️ DÍAS LIBRES Y TURNOS (23 al 29 de noviembre)*
 
 *🍽️ MESONEROS*
@@ -327,13 +346,12 @@ for i, line in enumerate(horario.split("\n"), start=4):
     ho[f"A{i}"] = line
 ho.column_dimensions["A"].width = 100
 
-# OOXML (.xlsx) exige COMA como separador de argumentos, aunque Google Sheets
-# en español muestre punto y coma en la UI. Sin esto: Err:508 en cada fórmula.
+# OOXML exige coma como separador de argumentos
 for ws in wb.worksheets:
     for row in ws.iter_rows():
         for cell in row:
             if isinstance(cell.value, str) and cell.value.startswith("="):
                 cell.value = cell.value.replace(";", ",")
 
-wb.save(OUT)
-print("Generado:", OUT)
+wb.save(OUT_XLSX)
+print("Generado:", OUT_XLSX)
