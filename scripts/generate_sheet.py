@@ -150,11 +150,14 @@ for n in range(1, 23):
 
 for r in range(9, 26):
     ci[f"B{r}"].fill = AMARILLO
+    # Puesto = 1 + cuantos tienen mas platos + cuantos empatan y van antes (A-Z)
+    ci[f"P{r}"] = (
+        f'=IF($B{r}=0, "", COUNTIF($B$9:$B$25, ">"&$B{r}) + '
+        f'COUNTIFS($B$9:$B$25, $B{r}, $A$9:$A$25, "<"&$A{r}) + 1)'
+    )
     ci[f"C{r}"] = (
-        f'=IF($B{r}="", "", IF($B{r}=0, "", '
-        f'IF(COUNTIF($B$9:$B$25, ">"&$B{r})=0, "🥇 ", '
-        f'IF(COUNTIF($B$9:$B$25, ">"&$B{r})=1, "🥈 ", "🏅 ")) '
-        f'& $A{r} & ": " & $B{r} & IF($B{r}=1, " plato", " platos")))'
+        f'=IF($B{r}=0, "", IF(P{r}=1, "🥇 ", IF(P{r}=2, "🥈 ", "🏅 ")) '
+        f'& $A{r} & ": " & $B{r} & IF($B{r}=1, " plato", " platos"))'
     )
     ci[f"D{r}"] = f'=IF($A{r}="", "", TEXT($B$4, "yyyy-mm-dd") & "|" & $A{r} & "|" & $B{r})'
 
@@ -167,7 +170,15 @@ ci["A27"].font = NEGRA
 ci["B27"] = "=SUM(B9:B25)"
 ci["B27"].font = NEGRA
 
-lineas = ','.join([f'IF(C{r}="", "", C{r}&CHAR(10))' for r in range(9, 26)])
+# Q = linea ya formateada en orden de puesto (A29 no depende del orden de entrada)
+ci["P8"] = "Puesto"
+ci["Q8"] = "Línea ordenada"
+for r in range(9, 26):
+    ci[f"Q{r}"] = (
+        f'=IFERROR(INDEX($C$9:$C$25, MATCH(ROW()-8, $P$9:$P$25, 0)), "")'
+    )
+
+lineas = ','.join([f'IF(Q{r}="", "", Q{r}&CHAR(10))' for r in range(9, 26)])
 ci.merge_cells("A29:H33")
 ci["A29"] = (
     '="📊 REPORTE DE CIERRE — AULA 21" & CHAR(10) '
@@ -179,7 +190,7 @@ ci["A29"].fill = VERDE
 ci["A29"].font = Font(bold=True, size=11)
 ci["A29"].alignment = Alignment(wrap_text=True, vertical="top")
 
-for col, w in {"A": 22, "B": 11, "C": 34, "D": 30, "E": 3, "F": 6, "G": 6, "H": 6, "J": 6, "K": 18}.items():
+for col, w in {"A": 22, "B": 11, "C": 34, "D": 30, "E": 3, "F": 6, "G": 6, "H": 6, "J": 6, "K": 18, "P": 8, "Q": 34}.items():
     ci.column_dimensions[col].width = w
 ci.freeze_panes = "A9"
 
