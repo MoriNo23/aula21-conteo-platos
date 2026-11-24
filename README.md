@@ -2,23 +2,60 @@
 
 Control operativo de **Aula 21 Resto Bar (Puerto Ordaz)**.
 
-## Archivos
+## App Android
+
+App nativa, offline, con base de datos SQLite en el teléfono. Reemplaza la
+planilla para el cierre diario de platos.
+
+| Pestaña | Para qué |
+|---------|----------|
+| `Cierre` | Eliges meseros activos, escribes platos, ves el total y la vista previa del WhatsApp. Guarda y comparte. |
+| `Historial` | Cierres guardados, total del mes/semana, días registrados y mejor mesero. Permite reenviar el reporte. |
+| `Ajustes` | Alta/edición de personal. Estado `Activo` / `Libre` / `Inactivo`. Botones para **exportar** el `.db` (se comparte como archivo) y **reiniciar cierres** (pide confirmación; borra el historial y conserva el personal). |
+
+Reglas que aplica la app:
+
+- **Madrugada**: cierre entre 00:00 y 04:59 → fecha efectiva = día anterior.
+- **Orden**: mayor a menor platos; empate por nombre A-Z.
+- **Medallas**: 🥇 1.º, 🥈 2.º, 🏅 3.º en adelante.
+- **Texto WhatsApp**: mismo formato que la planilla.
+- **Datos**: SQLite local (`aula21.db`); no requiere internet ni cuenta.
+
+### Compilar e instalar
+
+```bash
+cd android
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew :app:assembleDebug :app:testDebugUnitTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Verificación matemática en Python
+
+Oracle independiente con `numpy`, `sympy` y `Fraction`. Valida madrugada,
+orden con empates, medallas y el texto exacto del WhatsApp. Si le pasas un
+archivo con el texto generado por la app, lo compara contra el oracle:
+
+```bash
+python3 tests/test_app_math.py /tmp/opencode/app-report.txt
+```
+
+> La requisición de insumos queda para la siguiente versión. Esta primera
+> entrega cubre el conteo de platos, que era la necesidad urgente.
+
+## Planilla (referencia)
+
+La planilla sigue en el repo como respaldo/histórico. La app es la fuente de
+verdad para el cierre de platos.
 
 | Archivo | Para qué |
 |---------|----------|
-| `Aula21_Control.ods` | **Planilla principal** — formato LibreOffice / Collabora Office (Android) |
+| `Aula21_Control.ods` | Planilla LibreOffice / Collabora / Google Sheets |
 | `Aula21_Control.xlsx` | Mismo contenido en Excel/Google Sheets |
-| `scripts/generate_sheet.py` | Generador de ambos archivos (openpyxl + conversión LibreOffice) |
+| `scripts/generate_sheet.py` | Generador de ambos archivos |
 
-## App para Android
-
-No hay app oficial de LibreOffice que edite en Android. LibreOffice recomienda
-**Collabora Office** (Google Play, 4.5★, 18K opiniones, gratis, mismo motor):
-https://play.google.com/store/apps/details?id=com.collabora.libreoffice
-
-El viejo "LibreOffice Viewer" solo lee, no edita.
-
-## Pestañas
+## Pestañas de la planilla
 
 | Pestaña | Quién edita | Para qué |
 |---------|-------------|----------|
@@ -29,14 +66,16 @@ El viejo "LibreOffice Viewer" solo lee, no edita.
 | `DASHBOARD` | Nadie (fórmulas) | Total mes/semana, mejor mesero, alertas |
 | `HORARIO (solo referencia)` | Otro chef | Se reemplaza cada semana. NO alimenta fórmulas |
 
-## Reglas
+## Reglas de la planilla
 
 - **Madrugada**: cierre 00:00–04:59 → fecha efectiva = día anterior.
-- **Nombres canónicos** = los de comandas (`lyceth`, `Kelly`, `jexciel`...). Alias del otro chef (`Liseth`, `Kely`, `Jegciel`) en columna D de CONFIG.
+- **Nombres canónicos** = los de comandas (`lyceth`, `Kelly`, `jexciel`...).
+  Alias del otro chef (`Liseth`, `Kely`, `Jegciel`) en columna D de CONFIG.
 - **Libre/Inactivo**: no aparece en cierre, conserva historial.
-- Sin FILTER/SORT/TEXTJOIN: se usan INDEX/MATCH/COUNTIF/SUMIF (compatibles con LibreOffice, Collabora, Google Sheets y Excel).
+- Sin FILTER/SORT/TEXTJOIN: se usan INDEX/MATCH/COUNTIF/SUMIF (compatibles
+  con LibreOffice, Collabora, Google Sheets y Excel).
 
-## Regenerar
+## Regenerar planilla
 
 ```bash
 python3 -m venv /tmp/xlvenv && /tmp/xlvenv/bin/pip install openpyxl
