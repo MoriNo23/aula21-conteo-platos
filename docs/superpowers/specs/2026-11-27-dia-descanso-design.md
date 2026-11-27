@@ -15,6 +15,9 @@ y pueda reenviarse con el mismo formato.
 - **La fecha es obligatoria.** Si el campo se deja vacío, el formulario exige
   fecha; no se autodetecta ni se aplica la regla de madrugada. Se elige directamente
   la `fecha_efectiva` del turno.
+- **Opción "No generar copy":** si ese día ya se envió el reporte a WhatsApp,
+  el formulario permite guardar sin compartir. En ese modo se oculta la vista
+  previa y no se abre el chooser; el guardado y los totales son idénticos.
 - **Medallas del copy:** `🥇` 1.º, `🥈` 2.º, `🥉` 3.º, `🏅` 4.º en adelante, en
   Cierre, Historial y al compartir.
 - **Personal del formulario:** solo meseros `Activo`, la misma lista que la
@@ -24,10 +27,11 @@ y pueda reenviarse con el mismo formato.
 ## Cambios
 
 - `ui/HistorialScreen.kt`: botón `Agregar cierre de descanso` cerca de los
-  resúmenes; diálogo con campo de fecha (validación) y una fila por mesero con
-  su número de platos; vista previa del WhatsApp; guardar y compartir.
-- `MainViewModel.kt`: nueva acción para guardar el cierre manual, con la fecha
-  elegida, y compartir el texto resultante.
+  resúmenes; diálogo con campo de fecha (validación), una fila por mesero con
+  su número de platos, casilla `No generar copy`, vista previa condicional y
+  botones `Guardar y compartir` / `Solo guardar`.
+- `MainViewModel.kt`: nueva acción para guardar el cierre manual con la fecha
+  elegida; recibe un callback de compartir opcional (null = solo guardar).
 - `data/Repositorio.kt`: `guardarCierre` admite una `fecha_efectiva` opcional
   (por defecto la regla de madrugada actual). Sin cambio de esquema ni versión.
 - `domain/Calculos.kt`: `medalla(3) = "🥉"`; `medalla(4+)` sigue `"🏅"`.
