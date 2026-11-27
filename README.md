@@ -10,14 +10,14 @@ planilla para el cierre diario de platos.
 | Pestaña | Para qué |
 |---------|----------|
 | `Cierre` | Eliges meseros activos, escribes platos, ves el total y la vista previa del WhatsApp. Guarda y comparte. |
-| `Historial` | Cierres guardados, total del mes/semana, días registrados y mejor mesero. Permite reenviar el reporte. |
+| `Historial` | Cierres guardados, total del mes/semana, días registrados y mejor mesero. Permite reenviar el reporte y **agregar un cierre manual** (para días de descanso): eliges la fecha, cargas los platos y decides si se genera el copy o solo se guarda. |
 | `Ajustes` | Alta/edición de personal. Estado `Activo` / `Libre` / `Inactivo`. Botones para **exportar** el `.db` (se comparte como archivo) y **reiniciar cierres** (pide confirmación; borra el historial y conserva el personal). |
 
 Reglas que aplica la app:
 
 - **Madrugada**: cierre entre 00:00 y 04:59 → fecha efectiva = día anterior.
 - **Orden**: mayor a menor platos; empate por nombre A-Z.
-- **Medallas**: 🥇 1.º, 🥈 2.º, 🏅 3.º en adelante.
+- **Medallas**: 🥇 1.º, 🥈 2.º, 🥉 3.º, 🏅 4.º en adelante.
 - **Texto WhatsApp**: mismo formato que la planilla.
 - **Datos**: SQLite local (`aula21.db`); no requiere internet ni cuenta.
 

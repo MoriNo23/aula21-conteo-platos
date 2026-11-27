@@ -2,6 +2,7 @@ package com.aula21.control.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,16 +11,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Cierre
@@ -36,6 +51,18 @@ import java.time.temporal.TemporalAdjusters
 
 @Composable
 fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
+    var dialogo by remember { mutableStateOf(false) }
+    var fechaTexto by remember { mutableStateOf("") }
+    val conteosManuales = remember { mutableStateMapOf<Long, String>() }
+    var sinCopy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
+    val activos = vm.personas.filter { it.rol == "Mesero" && it.estado == "Activo" }
+    val lineas = activos.mapNotNull { persona ->
+        val platos = conteosManuales[persona.id]?.toIntOrNull() ?: 0
+        if (platos > 0) LineaConteo(persona.id, persona.nombre, platos) else null
+    }
+
     if (vm.cargando && vm.cierres.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
@@ -96,6 +123,21 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
             }
         }
 
+        item {
+            Button(
+                onClick = {
+                    fechaTexto = ""
+                    conteosManuales.clear()
+                    sinCopy = false
+                    error = null
+                    dialogo = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Agregar cierre de descanso")
+            }
+        }
+
         if (vm.cierres.isEmpty()) {
             item {
                 Card {
@@ -110,6 +152,104 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
         items(vm.cierres, key = { it.id }) { cierre ->
             TarjetaCierre(cierre, alCompartir)
         }
+    }
+
+    if (dialogo) {
+        AlertDialog(
+            onDismissRequest = { dialogo = false },
+            title = { Text("Agregar cierre de descanso") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = fechaTexto,
+                        onValueChange = {
+                            fechaTexto = it
+                            error = null
+                        },
+                        label = { Text("Fecha del turno") },
+                        placeholder = { Text("yyyy-MM-dd") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    error?.let { mensaje ->
+                        Text(mensaje, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    for (persona in activos) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                persona.nombre,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            OutlinedTextField(
+                                value = conteosManuales[persona.id] ?: "",
+                                onValueChange = { valor ->
+                                    conteosManuales[persona.id] =
+                                        valor.filter { it.isDigit() }.take(3)
+                                    error = null
+                                },
+                                modifier = Modifier.width(96.dp),
+                                singleLine = true,
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = sinCopy,
+                            onCheckedChange = { sinCopy = it },
+                        )
+                        Text("No generar copy (ya lo envié a WhatsApp)")
+                    }
+
+                    if (!sinCopy && fecha != null) {
+                        SelectionContainer {
+                            Text(
+                                textoCierre(fecha, lineas),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when {
+                            fechaTexto.isBlank() -> error = "Escribe la fecha del turno"
+                            fecha == null -> error = "Usa el formato yyyy-MM-dd"
+                            lineas.isEmpty() -> error = "Ingresa al menos un plato"
+                            else -> {
+                                vm.guardarCierreManual(
+                                    fecha,
+                                    lineas,
+                                    if (sinCopy) null else alCompartir,
+                                )
+                                dialogo = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (sinCopy) "Solo guardar" else "Guardar y compartir")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogo = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 }
 
