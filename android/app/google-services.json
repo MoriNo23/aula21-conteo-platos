@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "55105824375",
+    "project_id": "aula21-control",
+    "storage_bucket": "aula21-control.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:55105824375:android:59d7cbd629effa53330872",
+        "android_client_info": {
+          "package_name": "com.aula21.control"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1yIo8jV8YnBh4SXk36Fd0bHj8fOBb3qM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
