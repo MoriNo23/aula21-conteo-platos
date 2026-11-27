@@ -10,3 +10,4 @@ android/app/build/
 *.aab
 *.keystore
 *.jks
+android/.kotlin/
