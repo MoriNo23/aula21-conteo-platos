@@ -50,7 +50,7 @@ def ordenar(platos: dict[str, int]) -> list[tuple[str, int]]:
 
 
 def medalla(puesto: int) -> str:
-    return {0: "🥇", 1: "🥈"}.get(puesto, "🏅")
+    return {0: "🥇", 1: "🥈", 2: "🥉"}.get(puesto, "🏅")
 
 
 def total_exacto(platos: dict[str, int]) -> int:
@@ -89,7 +89,7 @@ def main() -> None:
     assert ordenar({"zeta": 5, "alpha": 5, "mid": 3}) == [
         ("alpha", 5), ("zeta", 5), ("mid", 3),
     ]
-    assert medalla(0) == "🥇" and medalla(1) == "🥈" and medalla(2) == "🏅"
+    assert medalla(0) == "🥇" and medalla(1) == "🥈" and medalla(2) == "🥉" and medalla(3) == "🏅"
     assert total_exacto(MUESTRA) == 38
 
     esperado = texto_cierre(datetime(2026, 11, 23, 2, 30), MUESTRA)

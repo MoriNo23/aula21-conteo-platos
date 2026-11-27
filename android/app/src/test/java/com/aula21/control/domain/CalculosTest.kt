@@ -52,8 +52,15 @@ class CalculosTest {
         assertTrue(texto.contains("Venta total del día: 27 platos 👥"))
         assertTrue(texto.contains("🥇 María : 11 platos"))
         assertTrue(texto.contains("🥈 lyceth : 9 platos"))
+        assertTrue(texto.contains("🥉 Sergio : 6 platos"))
         assertTrue(texto.contains("🏅 Kelly : 1 plato"))
         assertFalse(texto.contains("Kelly : 1 platos"))
+    }
+
+    @Test
+    fun `medalla de bronce es tercero y trofeo desde cuarto`() {
+        assertEquals("🥉", medalla(3))
+        assertEquals("🏅", medalla(4))
     }
 
     @Test

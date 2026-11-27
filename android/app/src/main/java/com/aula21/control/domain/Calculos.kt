@@ -43,6 +43,7 @@ fun ranking(lineas: List<LineaConteo>): List<LineaRanking> =
 fun medalla(puesto: Int): String = when (puesto) {
     1 -> "🥇"
     2 -> "🥈"
+    3 -> "🥉"
     else -> "🏅"
 }
 
