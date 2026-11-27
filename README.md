@@ -11,7 +11,7 @@ planilla para el cierre diario de platos.
 |---------|----------|
 | `Cierre` | Eliges meseros activos, escribes platos, ves el total y la vista previa del WhatsApp. Guarda y comparte. |
 | `Historial` | Cierres guardados, total del mes/semana, días registrados y mejor mesero. Permite reenviar el reporte y **agregar un cierre manual** (para días de descanso): eliges la fecha, cargas los platos y decides si se genera el copy o solo se guarda. |
-| `Ajustes` | Alta/edición de personal. Estado `Activo` / `Libre` / `Inactivo`. Botones para **exportar** el `.db` (se comparte como archivo) y **reiniciar cierres** (pide confirmación; borra el historial y conserva el personal). |
+| `Ajustes` | Alta/edición de personal. Estado `Activo` / `Libre` / `Inactivo`. Botones para **exportar** el `.db`, **importar** un respaldo (pide confirmación y reemplaza la base actual) y **reiniciar cierres** (pide confirmación; borra el historial y conserva el personal). |
 
 Reglas que aplica la app:
 
@@ -30,6 +30,35 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Exportar e importar la base de datos
+
+Para cambiar la app de firma o restaurar los datos en otro teléfono:
+
+1. En la app v1.2, abre **Ajustes → Exportar base de datos** y guarda el archivo `.db`.
+2. Desinstala la app v1.2. Esto borra sus datos locales, por eso el paso 1 es obligatorio.
+3. Instala la versión nueva.
+4. Abre **Ajustes → Importar base de datos**, elige el archivo con el selector del
+   sistema y confirma **Importar**.
+5. Revisa **Historial** y **Ajustes**. Los respaldos v1 se migran automáticamente
+   a v2; también se aceptan respaldos v2.
+
+La importación **reemplaza** la base actual, no fusiona historial ni personal.
+Antes de cambiarla, la app conserva un respaldo local `aula21.db.bak`; si la
+importación falla, restaura automáticamente la base anterior. Cancelar el
+selector o la confirmación no modifica ningún dato. Los archivos de más de
+100 MB, los que no son SQLite y las bases de una versión futura se rechazan
+sin tocar la base actual.
+
+#### Prueba manual con un export real de v1.2
+
+1. Instala la v1.2 en un emulador o dispositivo y crea un cierre de prueba.
+2. Exporta la base desde **Ajustes** y conserva ese `.db` real.
+3. Desinstala la v1.2 e instala el APK actual.
+4. Importa el archivo, confirma y verifica que el cierre, sus líneas y el
+   personal aparecen en **Historial** y **Ajustes** sin reiniciar la app.
+5. Repite la importación, cancela el selector y cancela la confirmación; la
+   base debe permanecer intacta.
 
 ### Verificación matemática en Python
 

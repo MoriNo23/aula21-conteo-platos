@@ -1,5 +1,7 @@
 package com.aula21.control.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,11 @@ fun AjustesScreen(vm: MainViewModel) {
     var dialogoAbierto by remember { mutableStateOf(false) }
     var personaEditada by remember { mutableStateOf<Persona?>(null) }
     var confirmarReinicio by remember { mutableStateOf(false) }
+    val selectorImportacion = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let { vm.seleccionarArchivoImportacion(it) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -85,6 +92,7 @@ fun AjustesScreen(vm: MainViewModel) {
         item {
             OutlinedButton(
                 onClick = { vm.exportarBaseDatos { archivo -> compartirArchivo(context, archivo) } },
+                enabled = !vm.importacionEnCurso && vm.importacionPendiente == null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Exportar base de datos")
@@ -92,8 +100,25 @@ fun AjustesScreen(vm: MainViewModel) {
         }
 
         item {
+            OutlinedButton(
+                onClick = {
+                    selectorImportacion.launch(
+                        arrayOf("application/octet-stream", "application/x-sqlite3", "*/*"),
+                    )
+                },
+                enabled = !vm.importacionEnCurso && vm.importacionPendiente == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (vm.importacionEnCurso) "Procesando importación…" else "Importar base de datos",
+                )
+            }
+        }
+
+        item {
             Button(
                 onClick = { confirmarReinicio = true },
+                enabled = !vm.importacionEnCurso && vm.importacionPendiente == null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
@@ -144,6 +169,38 @@ fun AjustesScreen(vm: MainViewModel) {
             onGuardar = { persona ->
                 vm.guardarPersona(persona)
                 dialogoAbierto = false
+            },
+        )
+    }
+
+    if (vm.importacionPendiente != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!vm.importacionEnCurso) vm.cancelarImportacion()
+            },
+            title = { Text("¿Importar base de datos?") },
+            text = {
+                Text(
+                    "Se reemplazarán todos los cierres y el personal actuales por los del archivo " +
+                        "seleccionado. No se fusionan las bases. Antes de importarla se guardará un " +
+                        "respaldo local de la base actual.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.confirmarImportacion() },
+                    enabled = !vm.importacionEnCurso,
+                ) {
+                    Text(if (vm.importacionEnCurso) "Importando…" else "Importar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { vm.cancelarImportacion() },
+                    enabled = !vm.importacionEnCurso,
+                ) {
+                    Text("Cancelar")
+                }
             },
         )
     }
