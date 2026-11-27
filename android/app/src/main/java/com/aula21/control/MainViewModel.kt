@@ -75,7 +75,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 cargarTodo()
                 conteos.clear()
-                mensaje = "Cierre guardado"
+                mensaje = "Cierre guardado localmente; pendiente de sincronización"
                 alGuardar(textoCierre(fechaEfectiva(real), lineas))
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
@@ -99,7 +99,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 cargarTodo()
-                mensaje = "Cierre guardado"
+                mensaje = "Cierre guardado localmente; pendiente de sincronización"
                 alCompartir?.invoke(textoCierre(fecha, lineas))
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"

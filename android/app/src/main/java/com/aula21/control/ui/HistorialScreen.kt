@@ -309,6 +309,13 @@ private fun TarjetaCierre(cierre: Cierre, alCompartir: (String) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!cierre.sincronizado) {
+                        Text(
+                            "Pendiente de sincronización",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                 }
                 Text(
                     "${cierre.totalPlatos} platos",

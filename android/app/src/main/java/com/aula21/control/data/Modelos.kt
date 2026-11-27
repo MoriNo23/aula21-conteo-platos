@@ -23,4 +23,25 @@ data class Cierre(
     val fechaEfectiva: LocalDate,
     val totalPlatos: Int,
     val lineas: List<CierreLinea>,
+    val encargado: String = "",
+    val estado: String = "contado",
+    val sincronizado: Boolean = true,
+)
+
+enum class TipoOperacion {
+    GUARDAR,
+    CORREGIR,
+}
+
+enum class EstadoOperacion {
+    PENDIENTE,
+    ENVIADA,
+}
+
+data class OperacionSincronizacion(
+    val id: Long,
+    val tipo: TipoOperacion,
+    val cierreId: Long,
+    val creadaEn: LocalDateTime,
+    val estado: EstadoOperacion,
 )
