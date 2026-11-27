@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -76,6 +77,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 conteos.clear()
                 mensaje = "Cierre guardado"
                 alGuardar(textoCierre(fechaEfectiva(real), lineas))
+            } catch (e: Exception) {
+                mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun guardarCierreManual(
+        fecha: LocalDate,
+        lineas: List<LineaConteo>,
+        alCompartir: ((String) -> Unit)?,
+    ) {
+        val real = LocalDateTime.now()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    repositorio.guardarCierre(
+                        real,
+                        lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
+                        fecha,
+                    )
+                }
+                cargarTodo()
+                mensaje = "Cierre guardado"
+                alCompartir?.invoke(textoCierre(fecha, lineas))
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
             }
