@@ -95,7 +95,11 @@ class Repositorio(context: Context) :
         }
     }
 
-    fun guardarCierre(real: LocalDateTime, lineas: List<CierreLinea>): Long {
+    fun guardarCierre(
+        real: LocalDateTime,
+        lineas: List<CierreLinea>,
+        fechaTurno: LocalDate? = null,
+    ): Long {
         val db = writableDatabase
         val validas = lineas.filter { it.platos > 0 }
         val total = validas.sumOf { it.platos }
@@ -107,7 +111,7 @@ class Repositorio(context: Context) :
                 null,
                 ContentValues().apply {
                     put("fecha_hora_real", real.toString())
-                    put("fecha_efectiva", fechaEfectiva(real).toString())
+                    put("fecha_efectiva", (fechaTurno ?: fechaEfectiva(real)).toString())
                     put("total_platos", total)
                 },
             )
