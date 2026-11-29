@@ -87,6 +87,7 @@ fun Aula21App(vm: MainViewModel = viewModel(), cenaVm: CenaViewModel = viewModel
                     vm = cenaVm,
                     onCopiarCena = { texto -> copiarTexto(context, texto) },
                     onCompartirCena = { texto -> compartirTexto(context, texto) },
+                    onIrAAjustes = { indice = Pantalla.AJUSTES.ordinal },
                 )
                 Pantalla.AJUSTES -> AjustesScreen(vm)
             }

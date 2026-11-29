@@ -31,6 +31,7 @@ fun CenaScreen(
     vm: CenaViewModel,
     onCopiarCena: (String) -> Unit,
     onCompartirCena: (String) -> Unit,
+    onIrAAjustes: () -> Unit,
 ) {
     LaunchedEffect(vm.fecha) {
         vm.recargar()
@@ -74,10 +75,15 @@ fun CenaScreen(
         if (vm.seleccion.isEmpty() && !vm.cargando) {
             item {
                 Card {
-                    Text(
-                        "No hay personal activo. Agrega o activa personal en Ajustes.",
+                    Column(
                         modifier = Modifier.padding(16.dp),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("Cargá los días libres en Ajustes.")
+                        Button(onClick = onIrAAjustes) {
+                            Text("Ir a Ajustes")
+                        }
+                    }
                 }
             }
         }
