@@ -33,7 +33,30 @@ class CalculosTest {
         val resultado = ranking(lineas)
 
         assertEquals(listOf("Carlos", "Ana", "beto"), resultado.map { it.nombre })
-        assertEquals(listOf(1, 2, 3), resultado.map { it.puesto })
+        assertEquals(listOf(1, 2, 2), resultado.map { it.puesto })
+    }
+
+    @Test
+    fun `empate comparte puesto y el siguiente no salta`() {
+        val resultado = ranking(listOf(
+            LineaConteo(1, "Ana", 7),
+            LineaConteo(2, "beto", 5),
+            LineaConteo(3, "Carlos", 7),
+            LineaConteo(4, "Zoe", 0),
+        ))
+        assertEquals(listOf("Ana", "Carlos", "beto"), resultado.map { it.nombre })
+        assertEquals(listOf(1, 1, 2), resultado.map { it.puesto })
+    }
+
+    @Test
+    fun `tres empatados en primer lugar reciben oro`() {
+        val resultado = ranking(listOf(
+            LineaConteo(1, "Ana", 7),
+            LineaConteo(2, "beto", 7),
+            LineaConteo(3, "Carlos", 7),
+            LineaConteo(4, "Zoe", 3),
+        ))
+        assertEquals(listOf("🥇", "🥇", "🥇", "🥈"), resultado.map { medalla(it.puesto) })
     }
 
     @Test

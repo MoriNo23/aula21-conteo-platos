@@ -30,17 +30,19 @@ data class LineaRanking(
 fun fechaEfectiva(real: LocalDateTime): LocalDate =
     if (real.hour < 5) real.toLocalDate().minusDays(1) else real.toLocalDate()
 
-fun ranking(lineas: List<LineaConteo>): List<LineaRanking> =
-    lineas
+fun ranking(lineas: List<LineaConteo>): List<LineaRanking> {
+    val ordenadas = lineas
         .filter { it.platos > 0 }
         .sortedWith(
             compareByDescending<LineaConteo> { it.platos }
                 .thenBy { it.nombre.lowercase(Locale.ROOT) }
                 .thenBy { it.nombre },
         )
-        .mapIndexed { indice, linea ->
-            LineaRanking(linea.personaId, linea.nombre, linea.platos, indice + 1)
-        }
+    val puestos = ordenadas.map { it.platos }.distinct().sortedDescending()
+    return ordenadas.map { linea ->
+        LineaRanking(linea.personaId, linea.nombre, linea.platos, puestos.indexOf(linea.platos) + 1)
+    }
+}
 
 fun medalla(puesto: Int): String = when (puesto) {
     1 -> "🥇"
