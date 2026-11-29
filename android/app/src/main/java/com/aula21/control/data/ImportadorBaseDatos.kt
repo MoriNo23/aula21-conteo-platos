@@ -49,6 +49,14 @@ class ImportadorBaseDatos(context: Context) {
                 if (versionBase !in VERSION_MINIMA..VERSION_ACTUAL) {
                     throw ImportacionBaseDatosException("La versión de la base de datos no es compatible")
                 }
+                if (versionBase >= 2) {
+                    val faltantesV2 = TABLAS_V2.filterNot { it in tablas }
+                    if (faltantesV2.isNotEmpty()) {
+                        throw ImportacionBaseDatosException(
+                            "La base de datos no tiene las tablas requeridas: ${faltantesV2.joinToString()}",
+                        )
+                    }
+                }
                 if (versionBase == VERSION_ACTUAL) {
                     val faltantesV3 = TABLAS_V3.filterNot { it in tablas }
                     if (faltantesV3.isNotEmpty()) {

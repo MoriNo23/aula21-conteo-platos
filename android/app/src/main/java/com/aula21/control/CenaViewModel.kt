@@ -18,8 +18,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class CenaViewModel(application: Application) : AndroidViewModel(application) {
-    private val repositorio = Repositorio(application)
+class CenaViewModel(
+    application: Application,
+    private val abrirRepositorio: () -> Repositorio = { Repositorio(application) },
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(application, { Repositorio(application) })
+
     private val mutex = Mutex()
 
     var fecha by mutableStateOf(fechaEfectiva(LocalDateTime.now()))
@@ -46,7 +51,14 @@ class CenaViewModel(application: Application) : AndroidViewModel(application) {
         cargando = true
         try {
             val lista = mutex.withLock {
-                withContext(Dispatchers.IO) { repositorio.cenaSeleccion(fecha) }
+                withContext(Dispatchers.IO) {
+                    val repo = abrirRepositorio()
+                    try {
+                        repo.cenaSeleccion(fecha)
+                    } finally {
+                        repo.close()
+                    }
+                }
             }
             seleccion = lista
         } catch (e: Exception) {
@@ -62,7 +74,12 @@ class CenaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        repositorio.marcarCena(fecha = fechaActual, personaId = personaId, incluida = incluida)
+                        val repo = abrirRepositorio()
+                        try {
+                            repo.marcarCena(fecha = fechaActual, personaId = personaId, incluida = incluida)
+                        } finally {
+                            repo.close()
+                        }
                     }
                 }
                 cargar()
@@ -78,8 +95,4 @@ class CenaViewModel(application: Application) : AndroidViewModel(application) {
         mensaje = null
     }
 
-    override fun onCleared() {
-        repositorio.close()
-        super.onCleared()
-    }
 }

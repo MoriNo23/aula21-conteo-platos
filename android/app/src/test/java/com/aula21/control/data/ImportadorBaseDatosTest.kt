@@ -132,6 +132,19 @@ class ImportadorBaseDatosTest {
     }
 
     @Test
+    fun `rechaza un respaldo v2 sin las tablas de sincronizacion`() {
+        crearDatosActuales()
+        val incompleto = crearRespaldo(version = 2, conTablasV2 = false)
+
+        val error = assertThrows(ImportacionBaseDatosException::class.java) {
+            importador.importar(incompleto, repositorio)
+        }
+
+        assertTrue(error.message.orEmpty().contains("tablas requeridas"))
+        assertEquals(3, repositorio.cierres().single().totalPlatos)
+    }
+
+    @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
         val futuro = crearRespaldo(version = 4)
@@ -203,6 +216,7 @@ class ImportadorBaseDatosTest {
     private fun crearRespaldo(
         version: Int,
         conColumnaEncargado: Boolean = false,
+        conTablasV2: Boolean = true,
     ): File {
         val archivo = archivoTemporal("respaldo-v$version.db")
         val db = SQLiteDatabase.openOrCreateDatabase(archivo, null)
@@ -246,32 +260,34 @@ class ImportadorBaseDatosTest {
             if (version >= 2) {
                 db.execSQL("ALTER TABLE cierre ADD COLUMN estado TEXT NOT NULL DEFAULT 'contado'")
                 db.execSQL("ALTER TABLE cierre ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 1")
-                db.execSQL(
-                    """
-                    CREATE TABLE cierre_auditoria (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        cierre_id INTEGER NOT NULL,
-                        persona_id INTEGER NOT NULL,
-                        valor_anterior INTEGER NOT NULL,
-                        autor TEXT NOT NULL,
-                        momento TEXT NOT NULL,
-                        FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                if (conTablasV2) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE cierre_auditoria (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            cierre_id INTEGER NOT NULL,
+                            persona_id INTEGER NOT NULL,
+                            valor_anterior INTEGER NOT NULL,
+                            autor TEXT NOT NULL,
+                            momento TEXT NOT NULL,
+                            FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                        )
+                        """.trimIndent(),
                     )
-                    """.trimIndent(),
-                )
-                db.execSQL(
-                    """
-                    CREATE TABLE operacion_sincronizacion (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        tipo TEXT NOT NULL CHECK (tipo IN ('GUARDAR', 'CORREGIR')),
-                        cierre_id INTEGER NOT NULL,
-                        creada_en TEXT NOT NULL,
-                        estado TEXT NOT NULL DEFAULT 'PENDIENTE'
-                            CHECK (estado IN ('PENDIENTE', 'ENVIADA')),
-                        FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                    db.execSQL(
+                        """
+                        CREATE TABLE operacion_sincronizacion (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            tipo TEXT NOT NULL CHECK (tipo IN ('GUARDAR', 'CORREGIR')),
+                            cierre_id INTEGER NOT NULL,
+                            creada_en TEXT NOT NULL,
+                            estado TEXT NOT NULL DEFAULT 'PENDIENTE'
+                                CHECK (estado IN ('PENDIENTE', 'ENVIADA')),
+                            FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                        )
+                        """.trimIndent(),
                     )
-                    """.trimIndent(),
-                )
+                }
             }
 
             val personaId = db.insertOrThrow("persona", null, ContentValues().apply {

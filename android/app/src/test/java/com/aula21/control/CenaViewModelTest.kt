@@ -11,6 +11,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import android.os.Looper
+import com.aula21.control.data.Repositorio
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -44,6 +45,29 @@ class CenaViewModelTest {
         esperar { !vm2.cargando }
         assertEquals(inicial - 1, vm2.totalIncluidos)
         assertTrue(vm2.seleccion.single { it.personaId == personaId }.incluida.not())
+    }
+
+    @Test
+    fun `el viewModel expone el constructor que usa Compose`() {
+        CenaViewModel::class.java.getConstructor(android.app.Application::class.java)
+    }
+
+    @Test
+    fun `cada operacion usa una conexion nueva para ver la base importada`() {
+        val abiertas = mutableListOf<Repositorio>()
+        val vm = CenaViewModel(context, abrirRepositorio = {
+            Repositorio(context).also { abiertas += it }
+        })
+
+        esperar { !vm.cargando }
+        assertEquals(1, abiertas.size)
+
+        val personaId = vm.seleccion.first { it.incluida }.personaId
+        vm.marcar(personaId = personaId, incluida = false)
+        esperar { vm.seleccion.single { it.personaId == personaId }.incluida.not() }
+
+        // Una para marcar y otra para la recarga que sigue al marcaje.
+        assertEquals(3, abiertas.size)
     }
 
     private fun esperar(condicion: () -> Boolean) {

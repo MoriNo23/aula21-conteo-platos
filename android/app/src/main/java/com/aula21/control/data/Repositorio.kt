@@ -356,11 +356,6 @@ class Repositorio(context: Context) :
 
     private fun sembrarCena(fecha: LocalDate) {
         val db = writableDatabase
-        val yaExiste = db.rawQuery(
-            "SELECT COUNT(*) FROM cena_seleccion WHERE fecha = ?",
-            arrayOf(fecha.toString()),
-        ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
-        if (yaExiste) return
         db.beginTransaction()
         try {
             db.execSQL(

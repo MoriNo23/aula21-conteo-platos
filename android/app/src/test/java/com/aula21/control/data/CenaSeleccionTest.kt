@@ -79,6 +79,18 @@ class CenaSeleccionTest {
     }
 
     @Test
+    fun `una persona agregada despues de sembrar aparece en ese dia`() {
+        val repo = abrirRepositorio()
+        val dia = LocalDate.of(2026, 11, 27)
+        repo.cenaSeleccion(dia)
+        repo.guardarPersona(Persona(nombre = "Nueva", rol = "Mesero", estado = "Activo"))
+
+        val seleccion = repo.cenaSeleccion(dia)
+
+        assertTrue(seleccion.any { it.nombre == "Nueva" && it.incluida })
+    }
+
+    @Test
     fun `cambiar hoy no altera otro dia`() {
         val repo = abrirRepositorio()
         val hoy = LocalDate.of(2026, 11, 27)
