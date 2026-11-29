@@ -126,6 +126,23 @@ class CenaSeleccionTest {
         assertTrue(repo.cenaSeleccion(ayer).single { it.personaId == id }.incluida)
     }
 
+    @Test
+    fun `reincorporar al turno despues de desmarcar en cena lo incluye`() {
+        val repo = abrirRepositorio()
+        val dia = LocalDate.of(2026, 11, 27)
+        val id = repo.personas().first { it.nombre != "administración" }.id
+        repo.marcarTurno(dia, id, true)
+        assertTrue(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+
+        repo.marcarCena(dia, id, false)
+        assertFalse(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+
+        repo.marcarTurno(dia, id, false)
+        repo.marcarTurno(dia, id, true)
+
+        assertTrue(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+    }
+
     private fun crearBaseDatosV3() {
         crearBaseDatosV2()
         val archivo = context.getDatabasePath("aula21.db")

@@ -111,11 +111,9 @@ class Repositorio(context: Context) :
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
         } else {
-            db.delete(
-                "turno_dia",
-                "fecha = ? AND persona_id = ?",
-                arrayOf(fecha.toString(), personaId.toString()),
-            )
+            val argumentos = arrayOf(fecha.toString(), personaId.toString())
+            db.delete("turno_dia", "fecha = ? AND persona_id = ?", argumentos)
+            db.delete("cena_seleccion", "fecha = ? AND persona_id = ?", argumentos)
         }
     }
 
