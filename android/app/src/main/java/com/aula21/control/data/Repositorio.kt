@@ -154,7 +154,12 @@ class Repositorio(context: Context) :
         return resultado.mapValues { it.value.toSet() }
     }
 
-    fun marcarTurnoSemana(diaSemana: Int, personaId: Long, trabaja: Boolean) {
+    fun marcarTurnoSemana(
+        diaSemana: Int,
+        personaId: Long,
+        trabaja: Boolean,
+        corte: LocalDate = fechaEfectiva(LocalDateTime.now()),
+    ) {
         val db = writableDatabase
         if (trabaja) {
             db.insertWithOnConflict(
@@ -170,11 +175,11 @@ class Repositorio(context: Context) :
                 """
                 DELETE FROM cena_seleccion
                 WHERE persona_id = ?
-                  AND fecha >= date('now')
+                  AND fecha >= ?
                   AND CASE WHEN strftime('%w', fecha) = '0' THEN 7
                            ELSE CAST(strftime('%w', fecha) AS INTEGER) END = ?
                 """.trimIndent(),
-                arrayOf(personaId.toString(), diaSemana),
+                arrayOf(personaId.toString(), corte.toString(), diaSemana),
             )
         } else {
             db.delete(

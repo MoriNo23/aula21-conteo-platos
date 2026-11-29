@@ -2,7 +2,9 @@ package com.aula21.control.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import com.aula21.control.domain.fechaEfectiva
 import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,7 +95,7 @@ class CenaSeleccionTest {
     @Test
     fun `cena se siembra desde el patron del dia de semana`() {
         val repo = abrirRepositorio()
-        val lunes = LocalDate.of(2026, 11, 30)
+        val lunes = fechaDelDia(1)
 
         val seleccion = repo.cenaSeleccion(lunes)
 
@@ -106,7 +108,7 @@ class CenaSeleccionTest {
     @Test
     fun `cambiar el patron semanal cambia la cena de ese dia`() {
         val repo = abrirRepositorio()
-        val lunes = LocalDate.of(2026, 11, 30)
+        val lunes = fechaDelDia(1)
         val id = repo.personas().first { it.nombre == "Sergio" }.id
 
         repo.marcarTurnoSemana(1, id, false)
@@ -118,8 +120,8 @@ class CenaSeleccionTest {
     @Test
     fun `desmarcar en un dia no altera otro dia`() {
         val repo = abrirRepositorio()
-        val lunes = LocalDate.of(2026, 11, 30)
-        val martes = LocalDate.of(2026, 12, 1)
+        val lunes = fechaDelDia(1)
+        val martes = fechaDelDia(2)
         val id = repo.personas().first { it.nombre == "Sergio" }.id
         repo.marcarCena(lunes, id, false)
 
@@ -130,7 +132,7 @@ class CenaSeleccionTest {
     @Test
     fun `reincorporar al turno despues de desmarcar en cena lo incluye`() {
         val repo = abrirRepositorio()
-        val lunes = LocalDate.of(2026, 11, 30)
+        val lunes = fechaDelDia(1)
         val id = repo.personas().first { it.nombre == "Sergio" }.id
         repo.marcarTurnoSemana(1, id, true)
         assertTrue(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
@@ -145,16 +147,27 @@ class CenaSeleccionTest {
     }
 
     @Test
-    fun `migracion v4 a v5 crea turno_semana y convierte turnos por fecha`() {
-        val repo = abrirRepositorio()
-        val id = repo.personas().first { it.nombre == "Sergio" }.id
-        repo.marcarTurno(LocalDate.of(2026, 11, 30), id, true)
-        repo.close()
+    fun `migracion v4 a v5 convierte turnos por fecha y conserva cierres`() {
+        crearBaseDatosV4()
 
         val migrado = abrirRepositorio()
 
         assertEquals(5, migrado.readableDatabase.version)
-        assertTrue(id in migrado.turnoSemana()[1]!!)
+        assertEquals(1, migrado.cierres().size)
+        val yovanka = migrado.personas().first { it.nombre == "Yovanka" }.id
+        assertTrue(yovanka in migrado.turnoSemana()[1]!!)
+    }
+
+    @Test
+    fun `reincorporar limpia el desmarcado usando la fecha de corte local`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(7)
+        val id = repo.personas().first { it.nombre == "Sergio" }.id
+        repo.marcarCena(dia, id, false)
+
+        repo.marcarTurnoSemana(7, id, true, corte = dia)
+
+        assertTrue(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
     }
 
     @Test
@@ -170,7 +183,7 @@ class CenaSeleccionTest {
     @Test
     fun `cena del domingo usa el dia 7 y respeta desmarcados`() {
         val repo = abrirRepositorio()
-        val domingo = LocalDate.of(2026, 11, 29)
+        val domingo = fechaDelDia(7)
         val sergio = repo.personas().first { it.nombre == "Sergio" }.id
 
         val seleccion = repo.cenaSeleccion(domingo)
@@ -184,6 +197,40 @@ class CenaSeleccionTest {
         repo.marcarTurnoSemana(7, sergio, false)
         repo.marcarTurnoSemana(7, sergio, true)
         assertTrue(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
+    }
+
+    private fun crearBaseDatosV4() {
+        crearBaseDatosV3()
+        val archivo = context.getDatabasePath("aula21.db")
+        SQLiteDatabase.openDatabase(archivo.absolutePath, null, 0).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE turno_dia (
+                    fecha TEXT NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    PRIMARY KEY (fecha, persona_id),
+                    FOREIGN KEY (persona_id) REFERENCES persona(id)
+                )
+                """.trimIndent(),
+            )
+            val id = db.insertOrThrow("persona", null, ContentValues().apply {
+                put("nombre", "Yovanka")
+                put("rol", "Mantenimiento")
+                put("estado", "Activo")
+                put("alias", "")
+            })
+            db.insertOrThrow("turno_dia", null, ContentValues().apply {
+                put("fecha", fechaDelDia(1).toString())
+                put("persona_id", id)
+            })
+            db.version = 4
+        }
+    }
+
+    private fun fechaDelDia(dia: Int): LocalDate {
+        var fecha = fechaEfectiva(LocalDateTime.now())
+        while (fecha.dayOfWeek.value != dia) fecha = fecha.plusDays(1)
+        return fecha
     }
 
     private fun crearBaseDatosV3() {

@@ -174,14 +174,16 @@ class ImportadorBaseDatosTest {
     }
 
     @Test
-    fun `importa un respaldo v4 y lo migra a v5 con turno_semana`() {
+    fun `importa un respaldo v4 y convierte sus turnos a v5`() {
         crearDatosActuales()
         val origen = crearRespaldo(version = 4)
 
         repositorio = importador.importar(origen, repositorio)
 
         assertEquals(5, repositorio.readableDatabase.version)
-        assertTrue(contieneTabla(repositorio, "turno_semana"))
+        assertEquals(9, repositorio.cierres().single().totalPlatos)
+        val yovanka = repositorio.personas().first { it.nombre == "Yovanka" }.id
+        assertTrue(yovanka in repositorio.turnoSemana()[1].orEmpty())
     }
 
     @Test
@@ -371,6 +373,18 @@ class ImportadorBaseDatosTest {
                 put("persona_nombre", "Ana importada")
                 put("platos", 9)
             })
+            if (version == 4) {
+                val yovankaId = db.insertOrThrow("persona", null, ContentValues().apply {
+                    put("nombre", "Yovanka")
+                    put("rol", "Mantenimiento")
+                    put("estado", "Activo")
+                    put("alias", "")
+                })
+                db.insertOrThrow("turno_dia", null, ContentValues().apply {
+                    put("fecha", "2026-11-30")
+                    put("persona_id", yovankaId)
+                })
+            }
             db.version = version
         } finally {
             db.close()
