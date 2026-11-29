@@ -65,6 +65,32 @@ class CenaSeleccionTest {
     }
 
     @Test
+    fun `migracion v3 a v4 crea turno_dia y conserva cierres`() {
+        crearBaseDatosV3()
+
+        val repo = abrirRepositorio()
+
+        assertEquals(4, repo.readableDatabase.version)
+        assertEquals(1, repo.cierres().size)
+        val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
+        }
+        assertEquals(setOf("fecha", "persona_id"), columnas)
+    }
+
+    @Test
+    fun `marcar turno persiste y se puede desmarcar`() {
+        val repo = abrirRepositorio()
+        val id = repo.personas().first().id
+        val dia = LocalDate.of(2026, 11, 27)
+
+        repo.marcarTurno(dia, id, true)
+        assertEquals(setOf(id), repo.turnoDelDia(dia))
+        repo.marcarTurno(dia, id, false)
+        assertEquals(emptySet<Long>(), repo.turnoDelDia(dia))
+    }
+
+    @Test
     fun `siembra desde personas con estado Activo marcadas por defecto`() {
         val repo = abrirRepositorio()
         repo.guardarPersona(Persona(nombre = "Inactivo", rol = "Mesero", estado = "Inactivo"))
@@ -108,6 +134,27 @@ class CenaSeleccionTest {
         assertFalse(hoyDespues.single { it.personaId == personaId }.incluida)
         assertTrue(ayerDespues.single { it.personaId == personaId }.incluida)
         assertEquals(inicialAyer.map { it.personaId to it.incluida }, ayerDespues.map { it.personaId to it.incluida })
+    }
+
+    private fun crearBaseDatosV3() {
+        crearBaseDatosV2()
+        val archivo = context.getDatabasePath("aula21.db")
+        SQLiteDatabase.openDatabase(archivo.absolutePath, null, 0).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE cena_seleccion (
+                    fecha TEXT NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    nombre TEXT NOT NULL,
+                    incluida INTEGER NOT NULL,
+                    registrado_en TEXT NOT NULL,
+                    PRIMARY KEY (fecha, persona_id),
+                    FOREIGN KEY (persona_id) REFERENCES persona(id)
+                )
+                """.trimIndent(),
+            )
+            db.version = 3
+        }
     }
 
     private fun abrirRepositorio(): Repositorio = Repositorio(context).also { repositorio = it }

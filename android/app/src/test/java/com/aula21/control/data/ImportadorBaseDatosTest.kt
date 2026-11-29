@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(3, repositorio.readableDatabase.version)
+        assertEquals(4, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(3, repositorio.readableDatabase.version)
+        assertEquals(4, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -147,7 +147,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 4)
+        val futuro = crearRespaldo(version = 5)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -159,6 +159,18 @@ class ImportadorBaseDatosTest {
             repositorio.personas().single { it.nombre == "Personal actual" }.nombre,
         )
         assertEquals(3, repositorio.cierres().single().totalPlatos)
+    }
+
+    @Test
+    fun `importa un respaldo v3 y lo migra a v4 con turno_dia`() {
+        crearDatosActuales()
+        val origen = crearRespaldo(version = 3)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(4, repositorio.readableDatabase.version)
+        assertTrue(contieneTabla(repositorio, "turno_dia"))
+        assertEquals(9, repositorio.cierres().single().totalPlatos)
     }
 
     @Test
@@ -288,6 +300,22 @@ class ImportadorBaseDatosTest {
                         """.trimIndent(),
                     )
                 }
+            }
+
+            if (version >= 3) {
+                db.execSQL(
+                    """
+                    CREATE TABLE cena_seleccion (
+                        fecha TEXT NOT NULL,
+                        persona_id INTEGER NOT NULL,
+                        nombre TEXT NOT NULL,
+                        incluida INTEGER NOT NULL,
+                        registrado_en TEXT NOT NULL,
+                        PRIMARY KEY (fecha, persona_id),
+                        FOREIGN KEY (persona_id) REFERENCES persona(id)
+                    )
+                    """.trimIndent(),
+                )
             }
 
             val personaId = db.insertOrThrow("persona", null, ContentValues().apply {

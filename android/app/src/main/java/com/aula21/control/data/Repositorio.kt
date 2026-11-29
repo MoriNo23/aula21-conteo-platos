@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 4) {
 
     private val appContext = context.applicationContext
 
@@ -59,6 +59,7 @@ class Repositorio(context: Context) :
         db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
         crearTablasSincronizacion(db)
         crearTablaCenaSeleccion(db)
+        crearTablaTurnoDia(db)
         sembrarPersonal(db)
     }
 
@@ -70,6 +71,52 @@ class Repositorio(context: Context) :
             crearTablasSincronizacion(db)
         }
         if (oldVersion < 3) crearTablaCenaSeleccion(db)
+        if (oldVersion < 4) crearTablaTurnoDia(db)
+    }
+
+    private fun crearTablaTurnoDia(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE turno_dia (
+                fecha TEXT NOT NULL,
+                persona_id INTEGER NOT NULL,
+                PRIMARY KEY (fecha, persona_id),
+                FOREIGN KEY (persona_id) REFERENCES persona(id)
+            )
+            """.trimIndent(),
+        )
+    }
+
+    fun turnoDelDia(fecha: LocalDate): Set<Long> {
+        val resultado = mutableSetOf<Long>()
+        readableDatabase.rawQuery(
+            "SELECT persona_id FROM turno_dia WHERE fecha = ?",
+            arrayOf(fecha.toString()),
+        ).use { c ->
+            while (c.moveToNext()) resultado += c.getLong(0)
+        }
+        return resultado
+    }
+
+    fun marcarTurno(fecha: LocalDate, personaId: Long, trabaja: Boolean) {
+        val db = writableDatabase
+        if (trabaja) {
+            db.insertWithOnConflict(
+                "turno_dia",
+                null,
+                ContentValues().apply {
+                    put("fecha", fecha.toString())
+                    put("persona_id", personaId)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+        } else {
+            db.delete(
+                "turno_dia",
+                "fecha = ? AND persona_id = ?",
+                arrayOf(fecha.toString(), personaId.toString()),
+            )
+        }
     }
 
     private fun crearTablaCenaSeleccion(db: SQLiteDatabase) {
