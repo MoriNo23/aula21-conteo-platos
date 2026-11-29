@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 4) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 5) {
 
     private val appContext = context.applicationContext
 
@@ -61,6 +61,8 @@ class Repositorio(context: Context) :
         crearTablaCenaSeleccion(db)
         crearTablaTurnoDia(db)
         sembrarPersonal(db)
+        crearTablaTurnoSemana(db)
+        sembrarPatronSemanal(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -72,6 +74,115 @@ class Repositorio(context: Context) :
         }
         if (oldVersion < 3) crearTablaCenaSeleccion(db)
         if (oldVersion < 4) crearTablaTurnoDia(db)
+        if (oldVersion < 5) {
+            crearTablaTurnoSemana(db)
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO turno_semana (dia_semana, persona_id)
+                SELECT CASE WHEN strftime('%w', fecha) = '0' THEN 7
+                            ELSE CAST(strftime('%w', fecha) AS INTEGER) END, persona_id
+                FROM turno_dia
+                """.trimIndent(),
+            )
+            sembrarPatronSemanal(db)
+        }
+    }
+
+    private fun crearTablaTurnoSemana(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE turno_semana (
+                dia_semana INTEGER NOT NULL CHECK (dia_semana BETWEEN 1 AND 7),
+                persona_id INTEGER NOT NULL,
+                PRIMARY KEY (dia_semana, persona_id),
+                FOREIGN KEY (persona_id) REFERENCES persona(id)
+            )
+            """.trimIndent(),
+        )
+    }
+
+    private fun sembrarPatronSemanal(db: SQLiteDatabase) {
+        val patron = mapOf(
+            1 to listOf("Kelly", "Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"),
+            2 to listOf("jexciel", "lyceth", "Yesmar", "Sergio", "Jesús", "Carlos", "Gressy", "René", "Yovanka"),
+            3 to listOf("Sergio", "María", "lyceth", "Ender", "René", "Anthony", "Majo"),
+            4 to listOf("Sergio"),
+            5 to listOf("Sergio"),
+            6 to listOf("Sergio"),
+            7 to listOf("Sergio", "Ender"),
+        )
+        db.beginTransaction()
+        try {
+            for ((dia, nombres) in patron) {
+                val existe = db.rawQuery(
+                    "SELECT 1 FROM turno_semana WHERE dia_semana = ? LIMIT 1",
+                    arrayOf(dia.toString()),
+                ).use { it.moveToFirst() }
+                if (existe) continue
+                for (nombre in nombres) {
+                    val id = db.rawQuery(
+                        "SELECT id FROM persona WHERE nombre = ?",
+                        arrayOf(nombre),
+                    ).use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: continue
+                    db.insertWithOnConflict(
+                        "turno_semana",
+                        null,
+                        ContentValues().apply {
+                            put("dia_semana", dia)
+                            put("persona_id", id)
+                        },
+                        SQLiteDatabase.CONFLICT_IGNORE,
+                    )
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun turnoSemana(): Map<Int, Set<Long>> {
+        val resultado = mutableMapOf<Int, MutableSet<Long>>()
+        readableDatabase.rawQuery(
+            "SELECT dia_semana, persona_id FROM turno_semana ORDER BY dia_semana, persona_id",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                resultado.getOrPut(c.getInt(0)) { mutableSetOf() } += c.getLong(1)
+            }
+        }
+        return resultado.mapValues { it.value.toSet() }
+    }
+
+    fun marcarTurnoSemana(diaSemana: Int, personaId: Long, trabaja: Boolean) {
+        val db = writableDatabase
+        if (trabaja) {
+            db.insertWithOnConflict(
+                "turno_semana",
+                null,
+                ContentValues().apply {
+                    put("dia_semana", diaSemana)
+                    put("persona_id", personaId)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+            db.execSQL(
+                """
+                DELETE FROM cena_seleccion
+                WHERE persona_id = ?
+                  AND fecha >= date('now')
+                  AND CASE WHEN strftime('%w', fecha) = '0' THEN 7
+                           ELSE CAST(strftime('%w', fecha) AS INTEGER) END = ?
+                """.trimIndent(),
+                arrayOf(personaId.toString(), diaSemana),
+            )
+        } else {
+            db.delete(
+                "turno_semana",
+                "dia_semana = ? AND persona_id = ?",
+                arrayOf(diaSemana.toString(), personaId.toString()),
+            )
+        }
     }
 
     private fun crearTablaTurnoDia(db: SQLiteDatabase) {
@@ -354,11 +465,11 @@ class Repositorio(context: Context) :
             SELECT fecha, persona_id, nombre, incluida, registrado_en
             FROM cena_seleccion
             WHERE fecha = ?
-              AND persona_id IN (SELECT persona_id FROM turno_dia WHERE fecha = ?)
+              AND persona_id IN (SELECT persona_id FROM turno_semana WHERE dia_semana = ?)
               AND nombre <> 'administración'
             ORDER BY nombre COLLATE NOCASE
             """.trimIndent(),
-            arrayOf(fecha.toString(), fecha.toString()),
+            arrayOf(fecha.toString(), fecha.dayOfWeek.value.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 lista += CenaSeleccion(
@@ -409,11 +520,11 @@ class Repositorio(context: Context) :
                 """
                 INSERT OR IGNORE INTO cena_seleccion (fecha, persona_id, nombre, incluida, registrado_en)
                 SELECT ?, p.id, p.nombre, 1, ?
-                FROM turno_dia t
+                FROM turno_semana t
                 JOIN persona p ON p.id = t.persona_id
-                WHERE t.fecha = ? AND p.nombre <> 'administración'
+                WHERE t.dia_semana = ? AND p.nombre <> 'administración'
                 """.trimIndent(),
-                arrayOf(fecha.toString(), LocalDateTime.now().toString(), fecha.toString()),
+                arrayOf(fecha.toString(), LocalDateTime.now().toString(), fecha.dayOfWeek.value.toString()),
             )
             db.setTransactionSuccessful()
         } finally {

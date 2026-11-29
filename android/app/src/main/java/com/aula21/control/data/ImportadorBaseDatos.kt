@@ -65,11 +65,19 @@ class ImportadorBaseDatos(context: Context) {
                         )
                     }
                 }
-                if (versionBase == VERSION_ACTUAL) {
+                if (versionBase == 4) {
                     val faltantesV4 = TABLAS_V4.filterNot { it in tablas }
                     if (faltantesV4.isNotEmpty()) {
                         throw ImportacionBaseDatosException(
                             "La base de datos v4 no tiene las tablas requeridas: ${faltantesV4.joinToString()}",
+                        )
+                    }
+                }
+                if (versionBase == VERSION_ACTUAL) {
+                    val faltantesV5 = TABLAS_V5.filterNot { it in tablas }
+                    if (faltantesV5.isNotEmpty()) {
+                        throw ImportacionBaseDatosException(
+                            "La base de datos v5 no tiene las tablas requeridas: ${faltantesV5.joinToString()}",
                         )
                     }
                 }
@@ -221,11 +229,12 @@ class ImportadorBaseDatos(context: Context) {
     companion object {
         const val MAX_SIZE_BYTES = 100L * 1024L * 1024L
         private const val VERSION_MINIMA = 1
-        private const val VERSION_ACTUAL = 4
+        private const val VERSION_ACTUAL = 5
         private val CABECERA_SQLITE = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
         private val TABLAS_REQUERIDAS = setOf("persona", "cierre", "cierre_linea")
         private val TABLAS_V2 = setOf("cierre_auditoria", "operacion_sincronizacion")
         private val TABLAS_V3 = TABLAS_V2 + "cena_seleccion"
         private val TABLAS_V4 = TABLAS_V3 + "turno_dia"
+        private val TABLAS_V5 = TABLAS_V4 + "turno_semana"
     }
 }

@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(4, repositorio.readableDatabase.version)
+        assertEquals(5, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(4, repositorio.readableDatabase.version)
+        assertEquals(5, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -147,7 +147,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 5)
+        val futuro = crearRespaldo(version = 6)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -168,9 +168,20 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(4, repositorio.readableDatabase.version)
+        assertEquals(5, repositorio.readableDatabase.version)
         assertTrue(contieneTabla(repositorio, "turno_dia"))
         assertEquals(9, repositorio.cierres().single().totalPlatos)
+    }
+
+    @Test
+    fun `importa un respaldo v4 y lo migra a v5 con turno_semana`() {
+        crearDatosActuales()
+        val origen = crearRespaldo(version = 4)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(5, repositorio.readableDatabase.version)
+        assertTrue(contieneTabla(repositorio, "turno_semana"))
     }
 
     @Test
@@ -312,6 +323,31 @@ class ImportadorBaseDatosTest {
                         incluida INTEGER NOT NULL,
                         registrado_en TEXT NOT NULL,
                         PRIMARY KEY (fecha, persona_id),
+                        FOREIGN KEY (persona_id) REFERENCES persona(id)
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            if (version >= 4) {
+                db.execSQL(
+                    """
+                    CREATE TABLE turno_dia (
+                        fecha TEXT NOT NULL,
+                        persona_id INTEGER NOT NULL,
+                        PRIMARY KEY (fecha, persona_id),
+                        FOREIGN KEY (persona_id) REFERENCES persona(id)
+                    )
+                    """.trimIndent(),
+                )
+            }
+            if (version >= 5) {
+                db.execSQL(
+                    """
+                    CREATE TABLE turno_semana (
+                        dia_semana INTEGER NOT NULL CHECK (dia_semana BETWEEN 1 AND 7),
+                        persona_id INTEGER NOT NULL,
+                        PRIMARY KEY (dia_semana, persona_id),
                         FOREIGN KEY (persona_id) REFERENCES persona(id)
                     )
                     """.trimIndent(),

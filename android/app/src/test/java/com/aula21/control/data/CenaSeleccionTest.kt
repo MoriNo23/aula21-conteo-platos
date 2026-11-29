@@ -70,7 +70,7 @@ class CenaSeleccionTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(4, repo.readableDatabase.version)
+        assertEquals(5, repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -91,56 +91,99 @@ class CenaSeleccionTest {
     }
 
     @Test
-    fun `sin turno cargado no hay cena`() {
+    fun `cena se siembra desde el patron del dia de semana`() {
         val repo = abrirRepositorio()
-        assertTrue(repo.cenaSeleccion(LocalDate.of(2026, 11, 27)).isEmpty())
-    }
+        val lunes = LocalDate.of(2026, 11, 30)
 
-    @Test
-    fun `cena siembra solo el turno y excluye administracion`() {
-        val repo = abrirRepositorio()
-        val dia = LocalDate.of(2026, 11, 27)
-        val personas = repo.personas()
-        val idAdmin = personas.first { it.nombre == "administración" }.id
-        val idTurno = personas.first { it.nombre != "administración" }.id
-        repo.marcarTurno(dia, idAdmin, true)
-        repo.marcarTurno(dia, idTurno, true)
+        val seleccion = repo.cenaSeleccion(lunes)
 
-        val seleccion = repo.cenaSeleccion(dia)
-
-        assertEquals(listOf(idTurno), seleccion.map { it.personaId })
+        assertEquals(8, seleccion.size)
         assertTrue(seleccion.all { it.incluida })
+        val admin = repo.personas().first { it.nombre == "administración" }.id
+        assertTrue(seleccion.none { it.personaId == admin })
     }
 
     @Test
-    fun `agregar persona al turno la hace aparecer y desmarcar no altera otro dia`() {
+    fun `cambiar el patron semanal cambia la cena de ese dia`() {
         val repo = abrirRepositorio()
-        val hoy = LocalDate.of(2026, 11, 27)
-        val ayer = hoy.minusDays(1)
-        val id = repo.personas().first { it.nombre != "administración" }.id
-        repo.marcarTurno(hoy, id, true)
-        repo.marcarTurno(ayer, id, true)
-        repo.marcarCena(hoy, id, false)
+        val lunes = LocalDate.of(2026, 11, 30)
+        val id = repo.personas().first { it.nombre == "Sergio" }.id
 
-        assertTrue(repo.cenaSeleccion(hoy).single { it.personaId == id }.incluida.not())
-        assertTrue(repo.cenaSeleccion(ayer).single { it.personaId == id }.incluida)
+        repo.marcarTurnoSemana(1, id, false)
+        assertFalse(repo.cenaSeleccion(lunes).any { it.personaId == id })
+        repo.marcarTurnoSemana(1, id, true)
+        assertTrue(repo.cenaSeleccion(lunes).any { it.personaId == id })
+    }
+
+    @Test
+    fun `desmarcar en un dia no altera otro dia`() {
+        val repo = abrirRepositorio()
+        val lunes = LocalDate.of(2026, 11, 30)
+        val martes = LocalDate.of(2026, 12, 1)
+        val id = repo.personas().first { it.nombre == "Sergio" }.id
+        repo.marcarCena(lunes, id, false)
+
+        assertFalse(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
+        assertTrue(repo.cenaSeleccion(martes).single { it.personaId == id }.incluida)
     }
 
     @Test
     fun `reincorporar al turno despues de desmarcar en cena lo incluye`() {
         val repo = abrirRepositorio()
-        val dia = LocalDate.of(2026, 11, 27)
-        val id = repo.personas().first { it.nombre != "administración" }.id
-        repo.marcarTurno(dia, id, true)
-        assertTrue(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+        val lunes = LocalDate.of(2026, 11, 30)
+        val id = repo.personas().first { it.nombre == "Sergio" }.id
+        repo.marcarTurnoSemana(1, id, true)
+        assertTrue(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
 
-        repo.marcarCena(dia, id, false)
-        assertFalse(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+        repo.marcarCena(lunes, id, false)
+        assertFalse(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
 
-        repo.marcarTurno(dia, id, false)
-        repo.marcarTurno(dia, id, true)
+        repo.marcarTurnoSemana(1, id, false)
+        repo.marcarTurnoSemana(1, id, true)
 
-        assertTrue(repo.cenaSeleccion(dia).single { it.personaId == id }.incluida)
+        assertTrue(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
+    }
+
+    @Test
+    fun `migracion v4 a v5 crea turno_semana y convierte turnos por fecha`() {
+        val repo = abrirRepositorio()
+        val id = repo.personas().first { it.nombre == "Sergio" }.id
+        repo.marcarTurno(LocalDate.of(2026, 11, 30), id, true)
+        repo.close()
+
+        val migrado = abrirRepositorio()
+
+        assertEquals(5, migrado.readableDatabase.version)
+        assertTrue(id in migrado.turnoSemana()[1]!!)
+    }
+
+    @Test
+    fun `el patron semilla coincide con el copy y excluye administracion`() {
+        val repo = abrirRepositorio()
+        val semanas = repo.turnoSemana()
+
+        assertEquals(listOf(8, 9, 7, 1, 1, 1, 2), (1..7).map { semanas[it]!!.size })
+        val admin = repo.personas().first { it.nombre == "administración" }.id
+        assertTrue((1..7).all { admin !in semanas[it]!! })
+    }
+
+    @Test
+    fun `cena del domingo usa el dia 7 y respeta desmarcados`() {
+        val repo = abrirRepositorio()
+        val domingo = LocalDate.of(2026, 11, 29)
+        val sergio = repo.personas().first { it.nombre == "Sergio" }.id
+
+        val seleccion = repo.cenaSeleccion(domingo)
+
+        assertEquals(2, seleccion.size)
+        assertTrue(seleccion.any { it.personaId == sergio })
+
+        repo.marcarCena(domingo, sergio, false)
+        assertFalse(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
+
+        repo.marcarTurnoSemana(7, sergio, false)
+        repo.marcarTurnoSemana(7, sergio, true)
+        assertTrue(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
     }
 
     private fun crearBaseDatosV3() {
