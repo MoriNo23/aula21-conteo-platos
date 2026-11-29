@@ -69,18 +69,16 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `marcar turno persiste y recarga`() {
+    fun `marcar turno semanal persiste y recarga`() {
         val vm = MainViewModel(context)
         esperar { !vm.cargando }
         val id = vm.personas.first().id
-        val dia = LocalDate.of(2026, 11, 27)
 
-        vm.marcarTurno(dia, id, true)
-        esperar { id in vm.turnoIds }
+        vm.marcarTurnoSemana(1, id, true)
+        esperar { id in vm.turnoPorDia[1].orEmpty() }
         val vm2 = MainViewModel(context)
-        esperar { !vm2.cargando }
-        vm2.cargarTurno(dia)
-        esperar { id in vm2.turnoIds }
+        vm2.cargarTurnoSemana()
+        esperar { id in vm2.turnoPorDia[1].orEmpty() }
     }
 
     private fun esperar(condicion: () -> Boolean) {

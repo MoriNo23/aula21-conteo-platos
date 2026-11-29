@@ -48,9 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var importacionPendiente by mutableStateOf<File?>(null)
         private set
-    var fechaTurno by mutableStateOf(LocalDate.now())
-        private set
-    var turnoIds by mutableStateOf<Set<Long>>(emptySet())
+    var turnoPorDia by mutableStateOf<Map<Int, Set<Long>>>(emptyMap())
         private set
 
     val conteos = mutableStateMapOf<Long, String>()
@@ -129,41 +127,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun cargarTurno(fecha: LocalDate = fechaTurno) {
+    fun cargarTurnoSemana() {
         viewModelScope.launch {
-            fechaTurno = fecha
             try {
-                val ids = mutex.withLock {
+                val turnos = mutex.withLock {
                     withContext(Dispatchers.IO) {
                         val repo = Repositorio(getApplication())
                         try {
-                            repo.turnoDelDia(fecha)
+                            repo.turnoSemana()
                         } finally {
                             repo.close()
                         }
                     }
                 }
-                turnoIds = ids
+                turnoPorDia = turnos
             } catch (e: Exception) {
-                mensaje = "No se pudo cargar el turno: ${e.message ?: "error desconocido"}"
+                mensaje = "No se pudo cargar los turnos: ${e.message ?: "error desconocido"}"
             }
         }
     }
 
-    fun marcarTurno(fecha: LocalDate, personaId: Long, trabaja: Boolean) {
+    fun marcarTurnoSemana(diaSemana: Int, personaId: Long, trabaja: Boolean) {
         viewModelScope.launch {
             try {
                 mutex.withLock {
                     withContext(Dispatchers.IO) {
                         val repo = Repositorio(getApplication())
                         try {
-                            repo.marcarTurno(fecha, personaId, trabaja)
+                            repo.marcarTurnoSemana(diaSemana, personaId, trabaja)
                         } finally {
                             repo.close()
                         }
                     }
                 }
-                cargarTurno(fecha)
+                cargarTurnoSemana()
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar el turno: ${e.message ?: "error desconocido"}"
             }
