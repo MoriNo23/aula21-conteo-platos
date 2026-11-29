@@ -12,6 +12,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import android.os.Looper
 import com.aula21.control.data.Repositorio
+import com.aula21.control.domain.fechaEfectiva
+import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,6 +32,7 @@ class CenaViewModelTest {
 
     @Test
     fun `marcar cambia el total y persiste al recargar`() {
+        sembrarTurnoHoy()
         val vm = CenaViewModel(context)
         esperar { !vm.cargando }
         val inicial = vm.totalIncluidos
@@ -54,6 +57,7 @@ class CenaViewModelTest {
 
     @Test
     fun `cada operacion usa una conexion nueva para ver la base importada`() {
+        sembrarTurnoHoy()
         val abiertas = mutableListOf<Repositorio>()
         val vm = CenaViewModel(context, abrirRepositorio = {
             Repositorio(context).also { abiertas += it }
@@ -68,6 +72,15 @@ class CenaViewModelTest {
 
         // Una para marcar y otra para la recarga que sigue al marcaje.
         assertEquals(3, abiertas.size)
+    }
+
+    private fun sembrarTurnoHoy() {
+        val dia = fechaEfectiva(LocalDateTime.now())
+        Repositorio(context).use { repo ->
+            repo.personas().filter { it.nombre != "administración" }.forEach {
+                repo.marcarTurno(dia, it.id, true)
+            }
+        }
     }
 
     private fun esperar(condicion: () -> Boolean) {

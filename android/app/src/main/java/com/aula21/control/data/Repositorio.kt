@@ -356,9 +356,11 @@ class Repositorio(context: Context) :
             SELECT fecha, persona_id, nombre, incluida, registrado_en
             FROM cena_seleccion
             WHERE fecha = ?
+              AND persona_id IN (SELECT persona_id FROM turno_dia WHERE fecha = ?)
+              AND nombre <> 'administración'
             ORDER BY nombre COLLATE NOCASE
             """.trimIndent(),
-            arrayOf(fecha.toString()),
+            arrayOf(fecha.toString(), fecha.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 lista += CenaSeleccion(
@@ -408,11 +410,12 @@ class Repositorio(context: Context) :
             db.execSQL(
                 """
                 INSERT OR IGNORE INTO cena_seleccion (fecha, persona_id, nombre, incluida, registrado_en)
-                SELECT ?, id, nombre, 1, ?
-                FROM persona
-                WHERE estado = 'Activo'
+                SELECT ?, p.id, p.nombre, 1, ?
+                FROM turno_dia t
+                JOIN persona p ON p.id = t.persona_id
+                WHERE t.fecha = ? AND p.nombre <> 'administración'
                 """.trimIndent(),
-                arrayOf(fecha.toString(), LocalDateTime.now().toString()),
+                arrayOf(fecha.toString(), LocalDateTime.now().toString(), fecha.toString()),
             )
             db.setTransactionSuccessful()
         } finally {

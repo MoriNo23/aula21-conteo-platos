@@ -91,49 +91,39 @@ class CenaSeleccionTest {
     }
 
     @Test
-    fun `siembra desde personas con estado Activo marcadas por defecto`() {
+    fun `sin turno cargado no hay cena`() {
         val repo = abrirRepositorio()
-        repo.guardarPersona(Persona(nombre = "Inactivo", rol = "Mesero", estado = "Inactivo"))
+        assertTrue(repo.cenaSeleccion(LocalDate.of(2026, 11, 27)).isEmpty())
+    }
+
+    @Test
+    fun `cena siembra solo el turno y excluye administracion`() {
+        val repo = abrirRepositorio()
         val dia = LocalDate.of(2026, 11, 27)
+        val personas = repo.personas()
+        val idAdmin = personas.first { it.nombre == "administración" }.id
+        val idTurno = personas.first { it.nombre != "administración" }.id
+        repo.marcarTurno(dia, idAdmin, true)
+        repo.marcarTurno(dia, idTurno, true)
 
         val seleccion = repo.cenaSeleccion(dia)
 
-        assertTrue(seleccion.isNotEmpty())
+        assertEquals(listOf(idTurno), seleccion.map { it.personaId })
         assertTrue(seleccion.all { it.incluida })
-        assertTrue(seleccion.all { it.fecha == dia })
-        assertFalse(seleccion.any { it.nombre == "Inactivo" })
     }
 
     @Test
-    fun `una persona agregada despues de sembrar aparece en ese dia`() {
-        val repo = abrirRepositorio()
-        val dia = LocalDate.of(2026, 11, 27)
-        repo.cenaSeleccion(dia)
-        repo.guardarPersona(Persona(nombre = "Nueva", rol = "Mesero", estado = "Activo"))
-
-        val seleccion = repo.cenaSeleccion(dia)
-
-        assertTrue(seleccion.any { it.nombre == "Nueva" && it.incluida })
-    }
-
-    @Test
-    fun `cambiar hoy no altera otro dia`() {
+    fun `agregar persona al turno la hace aparecer y desmarcar no altera otro dia`() {
         val repo = abrirRepositorio()
         val hoy = LocalDate.of(2026, 11, 27)
         val ayer = hoy.minusDays(1)
+        val id = repo.personas().first { it.nombre != "administración" }.id
+        repo.marcarTurno(hoy, id, true)
+        repo.marcarTurno(ayer, id, true)
+        repo.marcarCena(hoy, id, false)
 
-        val inicialHoy = repo.cenaSeleccion(hoy)
-        val inicialAyer = repo.cenaSeleccion(ayer)
-        val personaId = inicialHoy.first().personaId
-
-        repo.marcarCena(fecha = hoy, personaId = personaId, incluida = false)
-
-        val hoyDespues = repo.cenaSeleccion(hoy)
-        val ayerDespues = repo.cenaSeleccion(ayer)
-
-        assertFalse(hoyDespues.single { it.personaId == personaId }.incluida)
-        assertTrue(ayerDespues.single { it.personaId == personaId }.incluida)
-        assertEquals(inicialAyer.map { it.personaId to it.incluida }, ayerDespues.map { it.personaId to it.incluida })
+        assertTrue(repo.cenaSeleccion(hoy).single { it.personaId == id }.incluida.not())
+        assertTrue(repo.cenaSeleccion(ayer).single { it.personaId == id }.incluida)
     }
 
     private fun crearBaseDatosV3() {
