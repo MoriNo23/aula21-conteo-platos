@@ -11,3 +11,4 @@ android/app/build/
 *.keystore
 *.jks
 android/.kotlin/
+.worktrees/
