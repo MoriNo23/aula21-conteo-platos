@@ -72,7 +72,7 @@ class CenaSeleccionTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(5, repo.readableDatabase.version)
+        assertEquals(6, repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -99,8 +99,8 @@ class CenaSeleccionTest {
 
         val seleccion = repo.cenaSeleccion(lunes)
 
-        assertEquals(8, seleccion.size)
-        assertTrue(seleccion.all { it.incluida })
+        assertEquals(19, seleccion.size)
+        assertEquals(8, seleccion.count { it.incluida })
         val admin = repo.personas().first { it.nombre == "administración" }.id
         assertTrue(seleccion.none { it.personaId == admin })
     }
@@ -112,9 +112,9 @@ class CenaSeleccionTest {
         val id = repo.personas().first { it.nombre == "Sergio" }.id
 
         repo.marcarTurnoSemana(1, id, false)
-        assertFalse(repo.cenaSeleccion(lunes).any { it.personaId == id })
+        assertFalse(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
         repo.marcarTurnoSemana(1, id, true)
-        assertTrue(repo.cenaSeleccion(lunes).any { it.personaId == id })
+        assertTrue(repo.cenaSeleccion(lunes).single { it.personaId == id }.incluida)
     }
 
     @Test
@@ -152,7 +152,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(5, migrado.readableDatabase.version)
+        assertEquals(6, migrado.readableDatabase.version)
         assertEquals(1, migrado.cierres().size)
         val yovanka = migrado.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka in migrado.turnoSemana()[1]!!)
@@ -188,8 +188,9 @@ class CenaSeleccionTest {
 
         val seleccion = repo.cenaSeleccion(domingo)
 
-        assertEquals(2, seleccion.size)
-        assertTrue(seleccion.any { it.personaId == sergio })
+        assertEquals(19, seleccion.size)
+        assertEquals(2, seleccion.count { it.incluida })
+        assertTrue(seleccion.single { it.personaId == sergio }.incluida)
 
         repo.marcarCena(domingo, sergio, false)
         assertFalse(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
@@ -197,6 +198,54 @@ class CenaSeleccionTest {
         repo.marcarTurnoSemana(7, sergio, false)
         repo.marcarTurnoSemana(7, sergio, true)
         assertTrue(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
+    }
+
+    @Test
+    fun `migracion v5 a v6 descarta selecciones viejas de cena`() {
+        crearBaseDatosV5ConSeleccionVieja()
+        val dia = fechaDelDia(7)
+
+        val migrado = abrirRepositorio()
+
+        assertEquals(6, migrado.readableDatabase.version)
+        val ali = migrado.personas().first { it.nombre == "Ali" }.id
+        assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == ali }.incluida)
+    }
+
+    private fun crearBaseDatosV5ConSeleccionVieja() {
+        crearBaseDatosV2()
+        val archivo = context.getDatabasePath("aula21.db")
+        SQLiteDatabase.openDatabase(archivo.absolutePath, null, 0).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE cena_seleccion (
+                    fecha TEXT NOT NULL, persona_id INTEGER NOT NULL, nombre TEXT NOT NULL,
+                    incluida INTEGER NOT NULL, registrado_en TEXT NOT NULL,
+                    PRIMARY KEY (fecha, persona_id)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE TABLE turno_dia (fecha TEXT NOT NULL, persona_id INTEGER NOT NULL, PRIMARY KEY (fecha, persona_id))",
+            )
+            db.execSQL(
+                "CREATE TABLE turno_semana (dia_semana INTEGER NOT NULL, persona_id INTEGER NOT NULL, PRIMARY KEY (dia_semana, persona_id))",
+            )
+            val ali = db.insertOrThrow("persona", null, ContentValues().apply {
+                put("nombre", "Ali")
+                put("rol", "Cocina")
+                put("estado", "Activo")
+                put("alias", "")
+            })
+            db.insertOrThrow("cena_seleccion", null, ContentValues().apply {
+                put("fecha", fechaDelDia(7).toString())
+                put("persona_id", ali)
+                put("nombre", "Ali")
+                put("incluida", 1)
+                put("registrado_en", "2026-11-29T10:00:00")
+            })
+            db.version = 5
+        }
     }
 
     private fun crearBaseDatosV4() {

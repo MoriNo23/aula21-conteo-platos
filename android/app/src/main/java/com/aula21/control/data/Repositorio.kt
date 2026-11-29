@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 5) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 6) {
 
     private val appContext = context.applicationContext
 
@@ -85,6 +85,13 @@ class Repositorio(context: Context) :
                 """.trimIndent(),
             )
             sembrarPatronSemanal(db)
+        }
+        if (oldVersion < 6) {
+            db.delete(
+                "cena_seleccion",
+                "fecha >= ?",
+                arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
+            )
         }
     }
 
@@ -161,6 +168,16 @@ class Repositorio(context: Context) :
         corte: LocalDate = fechaEfectiva(LocalDateTime.now()),
     ) {
         val db = writableDatabase
+        db.execSQL(
+            """
+            DELETE FROM cena_seleccion
+            WHERE persona_id = ?
+              AND fecha >= ?
+              AND CASE WHEN strftime('%w', fecha) = '0' THEN 7
+                       ELSE CAST(strftime('%w', fecha) AS INTEGER) END = ?
+            """.trimIndent(),
+            arrayOf(personaId.toString(), corte.toString(), diaSemana),
+        )
         if (trabaja) {
             db.insertWithOnConflict(
                 "turno_semana",
@@ -170,16 +187,6 @@ class Repositorio(context: Context) :
                     put("persona_id", personaId)
                 },
                 SQLiteDatabase.CONFLICT_REPLACE,
-            )
-            db.execSQL(
-                """
-                DELETE FROM cena_seleccion
-                WHERE persona_id = ?
-                  AND fecha >= ?
-                  AND CASE WHEN strftime('%w', fecha) = '0' THEN 7
-                           ELSE CAST(strftime('%w', fecha) AS INTEGER) END = ?
-                """.trimIndent(),
-                arrayOf(personaId.toString(), corte.toString(), diaSemana),
             )
         } else {
             db.delete(
@@ -470,11 +477,10 @@ class Repositorio(context: Context) :
             SELECT fecha, persona_id, nombre, incluida, registrado_en
             FROM cena_seleccion
             WHERE fecha = ?
-              AND persona_id IN (SELECT persona_id FROM turno_semana WHERE dia_semana = ?)
               AND nombre <> 'administración'
             ORDER BY nombre COLLATE NOCASE
             """.trimIndent(),
-            arrayOf(fecha.toString(), fecha.dayOfWeek.value.toString()),
+            arrayOf(fecha.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 lista += CenaSeleccion(
@@ -524,10 +530,12 @@ class Repositorio(context: Context) :
             db.execSQL(
                 """
                 INSERT OR IGNORE INTO cena_seleccion (fecha, persona_id, nombre, incluida, registrado_en)
-                SELECT ?, p.id, p.nombre, 1, ?
-                FROM turno_semana t
-                JOIN persona p ON p.id = t.persona_id
-                WHERE t.dia_semana = ? AND p.nombre <> 'administración'
+                SELECT ?, p.id, p.nombre,
+                       CASE WHEN ts.persona_id IS NULL THEN 0 ELSE 1 END, ?
+                FROM persona p
+                LEFT JOIN turno_semana ts
+                  ON ts.persona_id = p.id AND ts.dia_semana = ?
+                WHERE p.estado = 'Activo' AND p.nombre <> 'administración'
                 """.trimIndent(),
                 arrayOf(fecha.toString(), LocalDateTime.now().toString(), fecha.dayOfWeek.value.toString()),
             )

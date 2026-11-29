@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(5, repositorio.readableDatabase.version)
+        assertEquals(6, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(5, repositorio.readableDatabase.version)
+        assertEquals(6, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -147,7 +147,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 6)
+        val futuro = crearRespaldo(version = 7)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -168,7 +168,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(5, repositorio.readableDatabase.version)
+        assertEquals(6, repositorio.readableDatabase.version)
         assertTrue(contieneTabla(repositorio, "turno_dia"))
         assertEquals(9, repositorio.cierres().single().totalPlatos)
     }
@@ -180,7 +180,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(5, repositorio.readableDatabase.version)
+        assertEquals(6, repositorio.readableDatabase.version)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         val yovanka = repositorio.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka in repositorio.turnoSemana()[1].orEmpty())
