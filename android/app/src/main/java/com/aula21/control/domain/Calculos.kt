@@ -1,5 +1,7 @@
 package com.aula21.control.domain
 
+import com.aula21.control.data.CenaSeleccion
+
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -65,6 +67,18 @@ fun textoCierre(fecha: LocalDate, lineas: List<LineaConteo>): String {
             append(medalla(linea.puesto)).append(' ')
             append(linea.nombre).append(" : ").append(linea.platos)
             append(if (linea.platos == 1) " plato" else " platos")
+        }
+    }
+}
+
+fun textoCena(fecha: LocalDate, seleccion: List<CenaSeleccion>): String {
+    val incluidas = seleccion.filter { it.incluida }
+    return buildString {
+        append("🍽️ CENA DEL TURNO — AULA 21\n")
+        append("🗓️ FECHA: ${formatearFechaTurno(fecha)}\n")
+        append("Total para la cena: ${incluidas.size}")
+        for (persona in incluidas) {
+            append("\n").append(persona.nombre)
         }
     }
 }

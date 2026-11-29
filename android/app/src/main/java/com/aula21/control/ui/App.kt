@@ -1,5 +1,7 @@
 package com.aula21.control.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -28,17 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aula21.control.CenaViewModel
 import com.aula21.control.MainViewModel
 import java.io.File
 
 private enum class Pantalla(val etiqueta: String, val icono: ImageVector) {
     CIERRE("Cierre", Icons.Filled.Check),
     HISTORIAL("Historial", Icons.AutoMirrored.Filled.List),
+    CENA("Cena", Icons.Filled.Person),
     AJUSTES("Ajustes", Icons.Filled.Settings),
 }
 
 @Composable
-fun Aula21App(vm: MainViewModel = viewModel()) {
+fun Aula21App(vm: MainViewModel = viewModel(), cenaVm: CenaViewModel = viewModel()) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     var indice by rememberSaveable { mutableIntStateOf(0) }
@@ -78,10 +83,20 @@ fun Aula21App(vm: MainViewModel = viewModel()) {
                 Pantalla.HISTORIAL -> HistorialScreen(vm) { texto ->
                     compartirTexto(context, texto)
                 }
+                Pantalla.CENA -> CenaScreen(
+                    vm = cenaVm,
+                    onCopiarCena = { texto -> copiarTexto(context, texto) },
+                    onCompartirCena = { texto -> compartirTexto(context, texto) },
+                )
                 Pantalla.AJUSTES -> AjustesScreen(vm)
             }
         }
     }
+}
+
+private fun copiarTexto(context: Context, texto: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText("Cena", texto))
 }
 
 private fun compartirTexto(context: Context, texto: String) {
