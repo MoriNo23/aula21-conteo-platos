@@ -73,6 +73,16 @@ fun textoCierre(fecha: LocalDate, lineas: List<LineaConteo>): String {
     }
 }
 
+data class ResumenCena(
+    val trabajan: Int,
+    val libres: Int,
+)
+
+fun resumenCena(seleccion: List<CenaSeleccion>): ResumenCena = ResumenCena(
+    trabajan = seleccion.count { it.incluida },
+    libres = seleccion.count { !it.incluida },
+)
+
 fun textoCena(fecha: LocalDate, seleccion: List<CenaSeleccion>): String {
     val incluidas = seleccion.filter { it.incluida }
     return buildString {

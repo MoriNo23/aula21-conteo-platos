@@ -1,5 +1,6 @@
 package com.aula21.control.domain
 
+import com.aula21.control.data.CenaSeleccion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +98,20 @@ class CalculosTest {
 
         assertFalse(texto.contains("María"))
         assertTrue(texto.contains("Sergio : 3 platos"))
+    }
+
+    @Test
+    fun `resumen de cena separa trabajan y libres`() {
+        val dia = LocalDate.of(2026, 11, 29)
+        val seleccion = listOf(
+            CenaSeleccion(dia, 1, "Uno", true, LocalDateTime.of(2026, 11, 29, 18, 0)),
+            CenaSeleccion(dia, 2, "Dos", true, LocalDateTime.of(2026, 11, 29, 18, 0)),
+            CenaSeleccion(dia, 3, "Tres", false, LocalDateTime.of(2026, 11, 29, 18, 0)),
+        )
+
+        val resumen = resumenCena(seleccion)
+
+        assertEquals(2, resumen.trabajan)
+        assertEquals(1, resumen.libres)
     }
 }

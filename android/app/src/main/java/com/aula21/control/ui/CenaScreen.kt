@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aula21.control.CenaViewModel
 import com.aula21.control.domain.formatearFechaTurno
+import com.aula21.control.domain.resumenCena
 
 @Composable
 fun CenaScreen(
@@ -38,6 +39,7 @@ fun CenaScreen(
     }
 
     val total = vm.totalIncluidos
+    val resumen = resumenCena(vm.seleccion)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -67,6 +69,10 @@ fun CenaScreen(
                         "$total personas",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "${resumen.trabajan} trabajan · ${resumen.libres} libres",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
             }
