@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 3) {
 
     private val appContext = context.applicationContext
 
@@ -58,6 +58,7 @@ class Repositorio(context: Context) :
         db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
         db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
         crearTablasSincronizacion(db)
+        crearTablaCenaSeleccion(db)
         sembrarPersonal(db)
     }
 
@@ -68,6 +69,23 @@ class Repositorio(context: Context) :
             db.execSQL("ALTER TABLE cierre ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 1")
             crearTablasSincronizacion(db)
         }
+        if (oldVersion < 3) crearTablaCenaSeleccion(db)
+    }
+
+    private fun crearTablaCenaSeleccion(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE cena_seleccion (
+                fecha TEXT NOT NULL,
+                persona_id INTEGER NOT NULL,
+                nombre TEXT NOT NULL,
+                incluida INTEGER NOT NULL,
+                registrado_en TEXT NOT NULL,
+                PRIMARY KEY (fecha, persona_id),
+                FOREIGN KEY (persona_id) REFERENCES persona(id)
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun crearTablasSincronizacion(db: SQLiteDatabase) {
@@ -280,6 +298,84 @@ class Repositorio(context: Context) :
                 put("estado", EstadoOperacion.PENDIENTE.name)
             },
         )
+    }
+
+
+    fun cenaSeleccion(fecha: LocalDate): List<CenaSeleccion> {
+        sembrarCena(fecha)
+        val lista = mutableListOf<CenaSeleccion>()
+        readableDatabase.rawQuery(
+            """
+            SELECT fecha, persona_id, nombre, incluida, registrado_en
+            FROM cena_seleccion
+            WHERE fecha = ?
+            ORDER BY nombre COLLATE NOCASE
+            """.trimIndent(),
+            arrayOf(fecha.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                lista += CenaSeleccion(
+                    fecha = LocalDate.parse(c.getString(0)),
+                    personaId = c.getLong(1),
+                    nombre = c.getString(2),
+                    incluida = c.getInt(3) != 0,
+                    registradoEn = LocalDateTime.parse(c.getString(4)),
+                )
+            }
+        }
+        return lista
+    }
+
+    fun marcarCena(fecha: LocalDate, personaId: Long, incluida: Boolean) {
+        val db = writableDatabase
+        val nombre = db.rawQuery(
+            "SELECT nombre FROM cena_seleccion WHERE fecha = ? AND persona_id = ?",
+            arrayOf(fecha.toString(), personaId.toString()),
+        ).use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: db.rawQuery(
+            "SELECT nombre FROM persona WHERE id = ?",
+            arrayOf(personaId.toString()),
+        ).use { c ->
+            check(c.moveToFirst()) { "La persona $personaId no existe" }
+            c.getString(0)
+        }
+        db.insertWithOnConflict(
+            "cena_seleccion",
+            null,
+            ContentValues().apply {
+                put("fecha", fecha.toString())
+                put("persona_id", personaId)
+                put("nombre", nombre)
+                put("incluida", if (incluida) 1 else 0)
+                put("registrado_en", LocalDateTime.now().toString())
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+
+    private fun sembrarCena(fecha: LocalDate) {
+        val db = writableDatabase
+        val yaExiste = db.rawQuery(
+            "SELECT COUNT(*) FROM cena_seleccion WHERE fecha = ?",
+            arrayOf(fecha.toString()),
+        ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+        if (yaExiste) return
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO cena_seleccion (fecha, persona_id, nombre, incluida, registrado_en)
+                SELECT ?, id, nombre, 1, ?
+                FROM persona
+                WHERE estado = 'Activo'
+                """.trimIndent(),
+                arrayOf(fecha.toString(), LocalDateTime.now().toString()),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun reiniciarCierres() {

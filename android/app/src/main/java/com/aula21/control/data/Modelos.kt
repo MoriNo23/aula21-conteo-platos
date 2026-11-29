@@ -45,3 +45,11 @@ data class OperacionSincronizacion(
     val creadaEn: LocalDateTime,
     val estado: EstadoOperacion,
 )
+
+data class CenaSeleccion(
+    val fecha: LocalDate,
+    val personaId: Long,
+    val nombre: String,
+    val incluida: Boolean,
+    val registradoEn: LocalDateTime,
+)

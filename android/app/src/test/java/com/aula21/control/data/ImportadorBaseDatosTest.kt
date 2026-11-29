@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(2, repositorio.readableDatabase.version)
+        assertEquals(3, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(2, repositorio.readableDatabase.version)
+        assertEquals(3, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -134,7 +134,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 3)
+        val futuro = crearRespaldo(version = 4)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
