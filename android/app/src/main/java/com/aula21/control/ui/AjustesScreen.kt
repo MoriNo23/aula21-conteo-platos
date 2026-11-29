@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Persona
+import java.time.LocalDate
 
-private val ROLES = listOf("Mesero", "Barra", "Cocina", "Caja", "Seguridad", "Mantenimiento", "Otro")
+private val ROLES = listOf("Mesero", "Barra", "Cocina", "Caja", "Gerencia", "Seguridad", "Mantenimiento", "Otro")
 private val ESTADOS = listOf("Activo", "Libre", "Inactivo")
 
 @Composable
@@ -50,6 +53,11 @@ fun AjustesScreen(vm: MainViewModel) {
     var dialogoAbierto by remember { mutableStateOf(false) }
     var personaEditada by remember { mutableStateOf<Persona?>(null) }
     var confirmarReinicio by remember { mutableStateOf(false) }
+    var fechaTurnoTexto by remember { mutableStateOf(vm.fechaTurno.toString()) }
+    val fechaTurno = runCatching { LocalDate.parse(fechaTurnoTexto.trim()) }.getOrNull()
+    LaunchedEffect(fechaTurno) {
+        if (fechaTurno != null) vm.cargarTurno(fechaTurno)
+    }
     val selectorImportacion = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -86,6 +94,53 @@ fun AjustesScreen(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Agregar persona")
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Cargar días libres",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "Marcá quién trabaja ese día. Quien no esté marcado está libre.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = fechaTurnoTexto,
+                        onValueChange = { fechaTurnoTexto = it },
+                        label = { Text("Fecha (AAAA-MM-DD)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (fechaTurno == null) {
+                        Text(
+                            "Fecha inválida",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        vm.personas.filter { it.nombre != "administración" }.forEach { persona ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = persona.id in vm.turnoIds,
+                                    onCheckedChange = { vm.marcarTurno(fechaTurno, persona.id, it) },
+                                )
+                                Text(persona.nombre, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
             }
         }
 

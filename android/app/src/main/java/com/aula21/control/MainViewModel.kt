@@ -48,6 +48,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var importacionPendiente by mutableStateOf<File?>(null)
         private set
+    var fechaTurno by mutableStateOf(LocalDate.now())
+        private set
+    var turnoIds by mutableStateOf<Set<Long>>(emptySet())
+        private set
 
     val conteos = mutableStateMapOf<Long, String>()
 
@@ -121,6 +125,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 alCompartir?.invoke(textoCierre(fecha, lineas))
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun cargarTurno(fecha: LocalDate = fechaTurno) {
+        viewModelScope.launch {
+            fechaTurno = fecha
+            try {
+                val ids = mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val repo = Repositorio(getApplication())
+                        try {
+                            repo.turnoDelDia(fecha)
+                        } finally {
+                            repo.close()
+                        }
+                    }
+                }
+                turnoIds = ids
+            } catch (e: Exception) {
+                mensaje = "No se pudo cargar el turno: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun marcarTurno(fecha: LocalDate, personaId: Long, trabaja: Boolean) {
+        viewModelScope.launch {
+            try {
+                mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val repo = Repositorio(getApplication())
+                        try {
+                            repo.marcarTurno(fecha, personaId, trabaja)
+                        } finally {
+                            repo.close()
+                        }
+                    }
+                }
+                cargarTurno(fecha)
+            } catch (e: Exception) {
+                mensaje = "No se pudo guardar el turno: ${e.message ?: "error desconocido"}"
             }
         }
     }

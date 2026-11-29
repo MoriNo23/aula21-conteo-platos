@@ -15,6 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -65,6 +66,21 @@ class MainViewModelTest {
         assertTrue(vm.mensaje.orEmpty().contains("No se pudo importar"))
         assertTrue(vm.personas.isNotEmpty())
         assertTrue(vm.cierres.isEmpty())
+    }
+
+    @Test
+    fun `marcar turno persiste y recarga`() {
+        val vm = MainViewModel(context)
+        esperar { !vm.cargando }
+        val id = vm.personas.first().id
+        val dia = LocalDate.of(2026, 11, 27)
+
+        vm.marcarTurno(dia, id, true)
+        esperar { id in vm.turnoIds }
+        val vm2 = MainViewModel(context)
+        esperar { !vm2.cargando }
+        vm2.cargarTurno(dia)
+        esperar { id in vm2.turnoIds }
     }
 
     private fun esperar(condicion: () -> Boolean) {
