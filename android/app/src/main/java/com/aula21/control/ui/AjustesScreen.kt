@@ -103,7 +103,7 @@ fun AjustesScreen(vm: MainViewModel) {
 
         item {
             Text(
-                "Marcá quién trabaja cada día. Quien no esté marcado descansa ese día. " +
+                "Marcá quién descansa (libre) cada día. Quien no esté marcado trabaja. " +
                     "El patrón se repite todas las semanas.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -118,7 +118,7 @@ fun AjustesScreen(vm: MainViewModel) {
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            "${DIAS_SEMANA[dia - 1]} · ${vm.turnoPorDia[dia].orEmpty().size} personas",
+                            "${DIAS_SEMANA[dia - 1]} · ${vm.turnoPorDia[dia].orEmpty().size} libres",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )

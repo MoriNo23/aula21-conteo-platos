@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 6) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 8) {
 
     private val appContext = context.applicationContext
 
@@ -62,7 +62,7 @@ class Repositorio(context: Context) :
         crearTablaTurnoDia(db)
         sembrarPersonal(db)
         crearTablaTurnoSemana(db)
-        sembrarPatronSemanal(db)
+        sembrarDiasLibres(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -84,9 +84,48 @@ class Repositorio(context: Context) :
                 FROM turno_dia
                 """.trimIndent(),
             )
-            sembrarPatronSemanal(db)
         }
         if (oldVersion < 6) {
+            db.delete(
+                "cena_seleccion",
+                "fecha >= ?",
+                arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
+            )
+        }
+        if (oldVersion < 7) {
+            // v6 guardaba quién trabajaba; v7 guarda quién LIBRA. Invertimos el patrón.
+            val anteriores = (1..7).associateWith { dia ->
+                val ids = mutableSetOf<Long>()
+                db.rawQuery(
+                    "SELECT persona_id FROM turno_semana WHERE dia_semana = ?",
+                    arrayOf(dia.toString()),
+                ).use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+                ids
+            }
+            val activos = mutableListOf<Long>()
+            db.rawQuery(
+                "SELECT id FROM persona WHERE estado = 'Activo' AND nombre <> 'administración'",
+                null,
+            ).use { c -> while (c.moveToNext()) activos += c.getLong(0) }
+            db.delete("turno_semana", null, null)
+            for (dia in 1..7) {
+                for (id in activos) {
+                    if (id !in anteriores[dia]!!) {
+                        db.insertWithOnConflict(
+                            "turno_semana",
+                            null,
+                            ContentValues().apply {
+                                put("dia_semana", dia)
+                                put("persona_id", id)
+                            },
+                            SQLiteDatabase.CONFLICT_IGNORE,
+                        )
+                    }
+                }
+            }
+            sembrarDiasLibres(db)
+        }
+        if (oldVersion < 8) {
             db.delete(
                 "cena_seleccion",
                 "fecha >= ?",
@@ -108,7 +147,7 @@ class Repositorio(context: Context) :
         )
     }
 
-    private fun sembrarPatronSemanal(db: SQLiteDatabase) {
+    private fun sembrarDiasLibres(db: SQLiteDatabase) {
         val patron = mapOf(
             1 to listOf("Kelly", "Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"),
             2 to listOf("jexciel", "lyceth", "Yesmar", "Sergio", "Jesús", "Carlos", "Gressy", "René", "Yovanka"),
@@ -531,7 +570,7 @@ class Repositorio(context: Context) :
                 """
                 INSERT OR IGNORE INTO cena_seleccion (fecha, persona_id, nombre, incluida, registrado_en)
                 SELECT ?, p.id, p.nombre,
-                       CASE WHEN ts.persona_id IS NULL THEN 0 ELSE 1 END, ?
+                       CASE WHEN ts.persona_id IS NULL THEN 1 ELSE 0 END, ?
                 FROM persona p
                 LEFT JOIN turno_semana ts
                   ON ts.persona_id = p.id AND ts.dia_semana = ?
