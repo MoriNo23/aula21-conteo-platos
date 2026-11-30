@@ -72,7 +72,7 @@ class CenaSeleccionTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(8,repo.readableDatabase.version)
+        assertEquals(9,repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -151,10 +151,10 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(8,migrado.readableDatabase.version)
+        assertEquals(9,migrado.readableDatabase.version)
         assertEquals(1, migrado.cierres().size)
         val yovanka = migrado.personas().first { it.nombre == "Yovanka" }.id
-        assertTrue(yovanka !in migrado.turnoSemana()[1]!!)
+        assertTrue(yovanka !in migrado.turnoSemana()[1].orEmpty())
     }
 
     @Test
@@ -199,15 +199,15 @@ class CenaSeleccionTest {
     }
 
     @Test
-    fun `migracion v5 a v6 descarta selecciones viejas de cena`() {
+    fun `migracion v8 a v9 descarta selecciones viejas de cena`() {
         crearBaseDatosV5ConSeleccionVieja()
         val dia = fechaDelDia(7)
 
         val migrado = abrirRepositorio()
 
-        assertEquals(8,migrado.readableDatabase.version)
+        assertEquals(9,migrado.readableDatabase.version)
         val ali = migrado.personas().first { it.nombre == "Ali" }.id
-        assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == ali }.incluida)
+        assertTrue(migrado.cenaSeleccion(dia).single { it.personaId == ali }.incluida)
     }
 
     @Test
@@ -237,9 +237,28 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(8, migrado.readableDatabase.version)
+        assertEquals(9, migrado.readableDatabase.version)
         val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
         assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == sergio }.incluida)
+    }
+
+    @Test
+    fun `migracion v8 a v9 repone los libres del copy`() {
+        Repositorio(context).use { it.personas() }
+        val archivo = context.getDatabasePath("aula21.db")
+        SQLiteDatabase.openDatabase(archivo.absolutePath, null, 0).use { db ->
+            db.delete("turno_semana", null, null)
+            db.version = 8
+        }
+        val dia = fechaDelDia(7)
+
+        val migrado = abrirRepositorio()
+
+        assertEquals(9, migrado.readableDatabase.version)
+        assertEquals(2, migrado.turnoSemana()[7]!!.size)
+        val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
+        assertTrue(sergio in migrado.turnoSemana()[7]!!)
+        assertEquals(17, migrado.cenaSeleccion(dia).count { it.incluida })
     }
 
     private fun crearBaseDatosV5ConSeleccionVieja() {

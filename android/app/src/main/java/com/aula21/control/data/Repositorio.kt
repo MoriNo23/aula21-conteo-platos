@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 8) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 9) {
 
     private val appContext = context.applicationContext
 
@@ -131,6 +131,16 @@ class Repositorio(context: Context) :
                 "fecha >= ?",
                 arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
             )
+        }
+        if (oldVersion < 9) {
+            // El copy lista quién libra: se repone el patrón y se descartan selecciones viejas.
+            db.delete("turno_semana", null, null)
+            db.delete(
+                "cena_seleccion",
+                "fecha >= ?",
+                arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
+            )
+            sembrarDiasLibres(db)
         }
     }
 
