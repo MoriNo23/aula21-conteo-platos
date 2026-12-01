@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(9, repositorio.readableDatabase.version)
+        assertEquals(10, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(9, repositorio.readableDatabase.version)
+        assertEquals(10, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -145,9 +145,35 @@ class ImportadorBaseDatosTest {
     }
 
     @Test
+    fun `importa un respaldo v10 con es_pseudo`() {
+        crearDatosActuales()
+        val origen = crearRespaldo(version = 10)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(10, repositorio.readableDatabase.version)
+        assertEquals("Ana importada", repositorio.personas().single().nombre)
+        assertEquals(9, repositorio.cierres().single().totalPlatos)
+        assertTrue(columnas(repositorio, "persona").contains("es_pseudo"))
+    }
+
+    @Test
+    fun `rechaza un respaldo v10 sin es_pseudo y conserva la base actual`() {
+        crearDatosActuales()
+        val incompleto = crearRespaldo(version = 10, conEsPseudo = false)
+
+        val error = assertThrows(ImportacionBaseDatosException::class.java) {
+            importador.importar(incompleto, repositorio)
+        }
+
+        assertTrue(error.message.orEmpty().contains("es_pseudo"))
+        assertEquals(3, repositorio.cierres().single().totalPlatos)
+    }
+
+    @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 10)
+        val futuro = crearRespaldo(version = 11)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -168,7 +194,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(9, repositorio.readableDatabase.version)
+        assertEquals(10, repositorio.readableDatabase.version)
         assertTrue(contieneTabla(repositorio, "turno_dia"))
         assertEquals(9, repositorio.cierres().single().totalPlatos)
     }
@@ -180,7 +206,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(9, repositorio.readableDatabase.version)
+        assertEquals(10, repositorio.readableDatabase.version)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         val yovanka = repositorio.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka !in repositorio.turnoSemana()[1].orEmpty())
@@ -242,6 +268,7 @@ class ImportadorBaseDatosTest {
         version: Int,
         conColumnaEncargado: Boolean = false,
         conTablasV2: Boolean = true,
+        conEsPseudo: Boolean = true,
     ): File {
         val archivo = archivoTemporal("respaldo-v$version.db")
         val db = SQLiteDatabase.openOrCreateDatabase(archivo, null)
@@ -355,6 +382,9 @@ class ImportadorBaseDatosTest {
                     """.trimIndent(),
                 )
             }
+            if (version >= 10 && conEsPseudo) {
+                db.execSQL("ALTER TABLE persona ADD COLUMN es_pseudo INTEGER NOT NULL DEFAULT 0")
+            }
 
             val personaId = db.insertOrThrow("persona", null, ContentValues().apply {
                 put("nombre", "Ana importada")
@@ -390,6 +420,15 @@ class ImportadorBaseDatosTest {
             db.close()
         }
         return archivo
+    }
+
+    private fun columnas(repo: Repositorio, tabla: String): Set<String> {
+        return repo.readableDatabase.rawQuery("PRAGMA table_info($tabla)", null).use { c ->
+            buildSet {
+                val indice = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) add(c.getString(indice))
+            }
+        }
     }
 
     private fun contieneTabla(repo: Repositorio, tabla: String): Boolean {

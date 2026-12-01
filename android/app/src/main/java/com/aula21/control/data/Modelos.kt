@@ -9,6 +9,7 @@ data class Persona(
     val rol: String,
     val estado: String,
     val alias: String = "",
+    val esPseudo: Boolean = false,
 )
 
 data class CierreLinea(
@@ -25,25 +26,15 @@ data class Cierre(
     val lineas: List<CierreLinea>,
     val encargado: String = "",
     val estado: String = "contado",
-    val sincronizado: Boolean = true,
 )
 
-enum class TipoOperacion {
-    GUARDAR,
-    CORREGIR,
-}
-
-enum class EstadoOperacion {
-    PENDIENTE,
-    ENVIADA,
-}
-
-data class OperacionSincronizacion(
+data class AuditoriaCierre(
     val id: Long,
-    val tipo: TipoOperacion,
     val cierreId: Long,
-    val creadaEn: LocalDateTime,
-    val estado: EstadoOperacion,
+    val personaId: Long,
+    val valorAnterior: Int,
+    val autor: String,
+    val momento: LocalDateTime,
 )
 
 data class CenaSeleccion(
@@ -52,4 +43,5 @@ data class CenaSeleccion(
     val nombre: String,
     val incluida: Boolean,
     val registradoEn: LocalDateTime,
+    val libre: Boolean = false,
 )

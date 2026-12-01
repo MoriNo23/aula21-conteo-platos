@@ -35,75 +35,75 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v2 conserva cierres y lineas`() {
+    fun `la migracion v1 a v10 conserva cierres y lineas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
+        assertEquals(10, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
         assertEquals(9, cierres.single().totalPlatos)
-        assertEquals(1, cierres.single().lineas.size)
         assertEquals("Ana", cierres.single().lineas.single().nombre)
         assertEquals(9, cierres.single().lineas.single().platos)
         assertEquals("", cierres.single().encargado)
         assertEquals("contado", cierres.single().estado)
-        assertTrue(cierres.single().sincronizado)
     }
 
     @Test
-    fun `la migracion v1 a v2 agrega estado encargado auditoria y cola`() {
+    fun `la migracion v1 a v10 agrega es_pseudo y conserva las tablas viejas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
-        repo.readableDatabase.rawQuery("SELECT COUNT(*) FROM cierre", null).use { c ->
-            c.moveToFirst()
-            assertEquals(1, c.getInt(0))
-        }
 
+        assertTrue(columnas(repo, "persona").contains("es_pseudo"))
         assertTrue(columnas(repo, "cierre").containsAll(setOf("encargado", "estado", "sincronizado")))
         assertTrue(columnas(repo, "cierre_auditoria").containsAll(setOf("autor", "momento", "valor_anterior")))
         assertTrue(columnas(repo, "operacion_sincronizacion").containsAll(setOf("tipo", "estado", "cierre_id")))
     }
 
     @Test
-    fun `una operacion queda pendiente y luego se marca enviada`() {
+    fun `administracion se marca como pseudousuario`() {
         val repo = abrirRepositorio()
-        val cierreId = repo.guardarCierre(
+
+        val pseudos = repo.readableDatabase.rawQuery(
+            "SELECT nombre FROM persona WHERE es_pseudo = 1",
+            null,
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+        assertEquals(listOf("administración"), pseudos)
+        assertFalse(repo.personas().first { it.nombre == "María" }.esPseudo)
+    }
+
+    @Test
+    fun `guardar cierre no escribe en la cola de sincronizacion`() {
+        val repo = abrirRepositorio()
+
+        repo.guardarCierre(
             LocalDateTime.of(2026, 11, 22, 18, 30),
             listOf(CierreLinea(7, "Ana", 9)),
         )
 
-        val guardar = repo.operacionesSincronizacion().single { it.tipo == TipoOperacion.GUARDAR }
-        assertEquals(EstadoOperacion.PENDIENTE, guardar.estado)
-        assertEquals(cierreId, guardar.cierreId)
-
-        val corregirId = repo.registrarOperacionPendiente(TipoOperacion.CORREGIR, cierreId)
-        assertEquals(
-            TipoOperacion.CORREGIR,
-            repo.operacionesSincronizacion().single { it.id == corregirId }.tipo,
-        )
-
-        repo.marcarOperacionSincronizada(guardar.id)
-        assertEquals(
-            EstadoOperacion.ENVIADA,
-            repo.operacionesSincronizacion().single { it.id == guardar.id }.estado,
-        )
-        assertEquals(
-            EstadoOperacion.PENDIENTE,
-            repo.operacionesSincronizacion().single { it.id == corregirId }.estado,
-        )
-        assertFalse(repo.cierres().single().sincronizado)
-
-        repo.marcarOperacionSincronizada(corregirId)
-        assertTrue(repo.operacionesSincronizacion().all { it.estado == EstadoOperacion.ENVIADA })
-        assertTrue(repo.cierres().single().sincronizado)
+        repo.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM operacion_sincronizacion",
+            null,
+        ).use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
+        repo.readableDatabase.rawQuery(
+            "SELECT sincronizado FROM cierre",
+            null,
+        ).use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
     }
 
     @Test
-    fun `un cierre normal queda visible en historial y pendiente`() {
+    fun `un cierre normal queda visible en historial`() {
         val repo = abrirRepositorio()
 
         repo.guardarCierre(
@@ -114,15 +114,10 @@ class RepositorioTest {
         val cierre = repo.cierres().single()
         assertEquals(LocalDate.of(2026, 11, 22), cierre.fechaEfectiva)
         assertEquals(9, cierre.totalPlatos)
-        assertFalse(cierre.sincronizado)
-        assertEquals(
-            EstadoOperacion.PENDIENTE,
-            repo.operacionesSincronizacion().single().estado,
-        )
     }
 
     @Test
-    fun `un cierre manual queda visible en historial y pendiente`() {
+    fun `un cierre manual queda visible en historial`() {
         val repo = abrirRepositorio()
 
         repo.guardarCierre(
@@ -131,13 +126,7 @@ class RepositorioTest {
             fechaTurno = LocalDate.of(2026, 11, 15),
         )
 
-        val cierre = repo.cierres().single()
-        assertEquals(LocalDate.of(2026, 11, 15), cierre.fechaEfectiva)
-        assertFalse(cierre.sincronizado)
-        assertEquals(
-            EstadoOperacion.PENDIENTE,
-            repo.operacionesSincronizacion().single().estado,
-        )
+        assertEquals(LocalDate.of(2026, 11, 15), repo.cierres().single().fechaEfectiva)
     }
 
     private fun abrirRepositorio(): Repositorio {

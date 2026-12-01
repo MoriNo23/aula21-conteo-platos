@@ -12,3 +12,5 @@ android/app/build/
 *.jks
 android/.kotlin/
 .worktrees/
+
+google-services.json

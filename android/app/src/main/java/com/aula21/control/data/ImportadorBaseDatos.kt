@@ -105,11 +105,24 @@ class ImportadorBaseDatos(context: Context) {
                         )
                     }
                 }
-                if (versionBase == VERSION_ACTUAL) {
+                if (versionBase == 9) {
                     val faltantesV9 = TABLAS_V9.filterNot { it in tablas }
                     if (faltantesV9.isNotEmpty()) {
                         throw ImportacionBaseDatosException(
                             "La base de datos v9 no tiene las tablas requeridas: ${faltantesV9.joinToString()}",
+                        )
+                    }
+                }
+                if (versionBase == VERSION_ACTUAL) {
+                    val faltantesV10 = TABLAS_V10.filterNot { it in tablas }
+                    if (faltantesV10.isNotEmpty()) {
+                        throw ImportacionBaseDatosException(
+                            "La base de datos v10 no tiene las tablas requeridas: ${faltantesV10.joinToString()}",
+                        )
+                    }
+                    if ("es_pseudo" !in columnas(db, "persona")) {
+                        throw ImportacionBaseDatosException(
+                            "La base de datos v10 no tiene la columna es_pseudo",
                         )
                     }
                 }
@@ -252,6 +265,15 @@ class ImportadorBaseDatos(context: Context) {
         return resultado
     }
 
+    private fun columnas(db: SQLiteDatabase, tabla: String): Set<String> {
+        val resultado = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info($tabla)", null).use { c ->
+            val indice = c.getColumnIndexOrThrow("name")
+            while (c.moveToNext()) resultado += c.getString(indice)
+        }
+        return resultado
+    }
+
     private fun versionEsquema(db: SQLiteDatabase): Int {
         return db.rawQuery("PRAGMA user_version", null).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
@@ -261,7 +283,7 @@ class ImportadorBaseDatos(context: Context) {
     companion object {
         const val MAX_SIZE_BYTES = 100L * 1024L * 1024L
         private const val VERSION_MINIMA = 1
-        private const val VERSION_ACTUAL = 9
+        private const val VERSION_ACTUAL = 10
         private val CABECERA_SQLITE = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
         private val TABLAS_REQUERIDAS = setOf("persona", "cierre", "cierre_linea")
         private val TABLAS_V2 = setOf("cierre_auditoria", "operacion_sincronizacion")
@@ -272,5 +294,6 @@ class ImportadorBaseDatos(context: Context) {
         private val TABLAS_V7 = TABLAS_V6
         private val TABLAS_V8 = TABLAS_V7
         private val TABLAS_V9 = TABLAS_V8
+        private val TABLAS_V10 = TABLAS_V9
     }
 }

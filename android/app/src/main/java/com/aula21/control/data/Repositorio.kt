@@ -4,13 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 9) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 10) {
 
     private val appContext = context.applicationContext
 
@@ -26,7 +27,8 @@ class Repositorio(context: Context) :
                 nombre TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 rol TEXT NOT NULL,
                 estado TEXT NOT NULL,
-                alias TEXT NOT NULL DEFAULT ''
+                alias TEXT NOT NULL DEFAULT '',
+                es_pseudo INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -104,7 +106,8 @@ class Repositorio(context: Context) :
             }
             val activos = mutableListOf<Long>()
             db.rawQuery(
-                "SELECT id FROM persona WHERE estado = 'Activo' AND nombre <> 'administración'",
+                "SELECT id FROM persona WHERE estado = ? AND nombre <> ?",
+            arrayOf(ReglasCierre.ESTADO_ACTIVO, ReglasCierre.NOMBRE_ADMINISTRACION),
                 null,
             ).use { c -> while (c.moveToNext()) activos += c.getLong(0) }
             db.delete("turno_semana", null, null)
@@ -141,6 +144,23 @@ class Repositorio(context: Context) :
                 arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
             )
             sembrarDiasLibres(db)
+        }
+        if (oldVersion < 10 && "es_pseudo" !in columnas(db, "persona")) {
+            // Sin DROP COLUMN en minSdk 26: la columna vieja queda, pero nadie la usa.
+            db.execSQL("ALTER TABLE persona ADD COLUMN es_pseudo INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "UPDATE persona SET es_pseudo = 1 WHERE nombre = ?",
+                arrayOf(ReglasCierre.NOMBRE_ADMINISTRACION),
+            )
+        }
+    }
+
+    private fun columnas(db: SQLiteDatabase, tabla: String): Set<String> {
+        return db.rawQuery("PRAGMA table_info($tabla)", null).use { c ->
+            buildSet {
+                val indice = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) add(c.getString(indice))
+            }
         }
     }
 
@@ -340,7 +360,7 @@ class Repositorio(context: Context) :
     fun personas(): List<Persona> {
         val lista = mutableListOf<Persona>()
         readableDatabase.rawQuery(
-            "SELECT id, nombre, rol, estado, alias FROM persona ORDER BY rol, nombre COLLATE NOCASE",
+            "SELECT id, nombre, rol, estado, alias, es_pseudo FROM persona ORDER BY rol, nombre COLLATE NOCASE",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -350,6 +370,7 @@ class Repositorio(context: Context) :
                     rol = c.getString(2),
                     estado = c.getString(3),
                     alias = c.getString(4),
+                    esPseudo = c.getInt(5) != 0,
                 )
             }
         }
@@ -375,6 +396,9 @@ class Repositorio(context: Context) :
         real: LocalDateTime,
         lineas: List<CierreLinea>,
         fechaTurno: LocalDate? = null,
+        cierreId: Long? = null,
+        estado: String = ReglasCierre.ESTADO_CONTADO,
+        encargado: String = ReglasCierre.ENCARGADO_TURNO,
     ): Long {
         val db = writableDatabase
         val validas = lineas.filter { it.platos > 0 }
@@ -389,9 +413,8 @@ class Repositorio(context: Context) :
                     put("fecha_hora_real", real.toString())
                     put("fecha_efectiva", (fechaTurno ?: fechaEfectiva(real)).toString())
                     put("total_platos", total)
-                    put("encargado", "")
-                    put("estado", "contado")
-                    put("sincronizado", 0)
+                    put("encargado", encargado)
+                    put("estado", estado)
                 },
             )
             for (linea in validas) {
@@ -406,115 +429,11 @@ class Repositorio(context: Context) :
                     },
                 )
             }
-            insertarOperacionPendiente(db, TipoOperacion.GUARDAR, idCierre, real)
             db.setTransactionSuccessful()
             return idCierre
         } finally {
             db.endTransaction()
         }
-    }
-
-    fun registrarOperacionPendiente(tipo: TipoOperacion, cierreId: Long): Long {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val id = insertarOperacionPendiente(db, tipo, cierreId, LocalDateTime.now())
-            db.update(
-                "cierre",
-                ContentValues().apply { put("sincronizado", 0) },
-                "id = ?",
-                arrayOf(cierreId.toString()),
-            )
-            db.setTransactionSuccessful()
-            return id
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun marcarOperacionSincronizada(id: Long) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            var cierreId = 0L
-            db.rawQuery(
-                "SELECT cierre_id FROM operacion_sincronizacion WHERE id = ?",
-                arrayOf(id.toString()),
-            ).use { c ->
-                if (c.moveToFirst()) cierreId = c.getLong(0)
-            }
-            check(cierreId != 0L) { "La operación $id no existe" }
-
-            db.update(
-                "operacion_sincronizacion",
-                ContentValues().apply { put("estado", EstadoOperacion.ENVIADA.name) },
-                "id = ?",
-                arrayOf(id.toString()),
-            )
-            var pendientes = 0
-            db.rawQuery(
-                """
-                SELECT COUNT(*) FROM operacion_sincronizacion
-                WHERE cierre_id = ? AND estado = ?
-                """.trimIndent(),
-                arrayOf(cierreId.toString(), EstadoOperacion.PENDIENTE.name),
-            ).use { c ->
-                c.moveToFirst()
-                pendientes = c.getInt(0)
-            }
-            if (pendientes == 0) {
-                db.update(
-                    "cierre",
-                    ContentValues().apply { put("sincronizado", 1) },
-                    "id = ?",
-                    arrayOf(cierreId.toString()),
-                )
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun operacionesSincronizacion(): List<OperacionSincronizacion> {
-        val operaciones = mutableListOf<OperacionSincronizacion>()
-        readableDatabase.rawQuery(
-            """
-            SELECT id, tipo, cierre_id, creada_en, estado
-            FROM operacion_sincronizacion
-            ORDER BY id
-            """.trimIndent(),
-            null,
-        ).use { c ->
-            while (c.moveToNext()) {
-                operaciones += OperacionSincronizacion(
-                    id = c.getLong(0),
-                    tipo = TipoOperacion.valueOf(c.getString(1)),
-                    cierreId = c.getLong(2),
-                    creadaEn = LocalDateTime.parse(c.getString(3)),
-                    estado = EstadoOperacion.valueOf(c.getString(4)),
-                )
-            }
-        }
-        return operaciones
-    }
-
-    private fun insertarOperacionPendiente(
-        db: SQLiteDatabase,
-        tipo: TipoOperacion,
-        cierreId: Long,
-        creadaEn: LocalDateTime,
-    ): Long {
-        return db.insertOrThrow(
-            "operacion_sincronizacion",
-            null,
-            ContentValues().apply {
-                put("tipo", tipo.name)
-                put("cierre_id", cierreId)
-                put("creada_en", creadaEn.toString())
-                put("estado", EstadoOperacion.PENDIENTE.name)
-            },
-        )
     }
 
 
@@ -523,11 +442,12 @@ class Repositorio(context: Context) :
         val lista = mutableListOf<CenaSeleccion>()
         readableDatabase.rawQuery(
             """
-            SELECT fecha, persona_id, nombre, incluida, registrado_en
-            FROM cena_seleccion
-            WHERE fecha = ?
-              AND nombre <> 'administración'
-            ORDER BY nombre COLLATE NOCASE
+            SELECT cs.fecha, cs.persona_id, cs.nombre, cs.incluida, cs.registrado_en
+            FROM cena_seleccion cs
+            JOIN persona p ON p.id = cs.persona_id
+            WHERE cs.fecha = ?
+              AND p.es_pseudo = 0
+            ORDER BY cs.nombre COLLATE NOCASE
             """.trimIndent(),
             arrayOf(fecha.toString()),
         ).use { c ->
@@ -584,9 +504,14 @@ class Repositorio(context: Context) :
                 FROM persona p
                 LEFT JOIN turno_semana ts
                   ON ts.persona_id = p.id AND ts.dia_semana = ?
-                WHERE p.estado = 'Activo' AND p.nombre <> 'administración'
+                WHERE p.estado = ? AND p.es_pseudo = 0
                 """.trimIndent(),
-                arrayOf(fecha.toString(), LocalDateTime.now().toString(), fecha.dayOfWeek.value.toString()),
+                arrayOf(
+                    fecha.toString(),
+                    LocalDateTime.now().toString(),
+                    fecha.dayOfWeek.value.toString(),
+                    ReglasCierre.ESTADO_ACTIVO,
+                ),
             )
             db.setTransactionSuccessful()
         } finally {
@@ -613,7 +538,7 @@ class Repositorio(context: Context) :
         readableDatabase.rawQuery(
             """
             SELECT c.id, c.fecha_hora_real, c.fecha_efectiva, c.total_platos,
-                   c.encargado, c.estado, c.sincronizado,
+                   c.encargado, c.estado,
                    l.persona_id, l.persona_nombre, l.platos
             FROM cierre c
             LEFT JOIN cierre_linea l ON l.cierre_id = c.id
@@ -629,10 +554,9 @@ class Repositorio(context: Context) :
                     total = c.getInt(3),
                     encargado = c.getString(4),
                     estado = c.getString(5),
-                    sincronizado = c.getInt(6) != 0,
-                    personaId = if (c.isNull(7)) null else c.getLong(7),
-                    personaNombre = if (c.isNull(8)) null else c.getString(8),
-                    platos = if (c.isNull(9)) 0 else c.getInt(9),
+                    personaId = if (c.isNull(6)) null else c.getLong(6),
+                    personaNombre = if (c.isNull(7)) null else c.getString(7),
+                    platos = if (c.isNull(8)) 0 else c.getInt(8),
                 )
             }
         }
@@ -653,7 +577,6 @@ class Repositorio(context: Context) :
                 },
                 encargado = primera.encargado,
                 estado = primera.estado,
-                sincronizado = primera.sincronizado,
             )
         }
     }
@@ -665,7 +588,6 @@ class Repositorio(context: Context) :
         val total: Int,
         val encargado: String,
         val estado: String,
-        val sincronizado: Boolean,
         val personaId: Long?,
         val personaNombre: String?,
         val platos: Int,
@@ -704,8 +626,9 @@ class Repositorio(context: Context) :
                     ContentValues().apply {
                         put("nombre", nombre)
                         put("rol", rol)
-                        put("estado", "Activo")
+                        put("estado", ReglasCierre.ESTADO_ACTIVO)
                         put("alias", alias)
+                        put("es_pseudo", if (nombre == ReglasCierre.NOMBRE_ADMINISTRACION) 1 else 0)
                     },
                 )
             }
