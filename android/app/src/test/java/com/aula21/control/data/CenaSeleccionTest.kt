@@ -261,6 +261,30 @@ class CenaSeleccionTest {
         assertEquals(17, migrado.cenaSeleccion(dia).count { it.incluida })
     }
 
+    @Test
+    fun `cena excluye al pseudousuario aunque cambie de nombre`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(7)
+        repo.readableDatabase.rawQuery(
+            "SELECT id FROM persona WHERE es_pseudo = 1",
+            null,
+        ).use { c ->
+            c.moveToFirst()
+            val id = c.getLong(0)
+            repo.writableDatabase.update(
+                "persona",
+                ContentValues().apply { put("nombre", "Recepcion") },
+                "id = ?",
+                arrayOf(id.toString()),
+            )
+        }
+
+        val nombres = repo.cenaSeleccion(dia).map { it.nombre }
+
+        assertFalse("Recepcion" in nombres)
+        assertTrue(repo.personas().any { it.nombre == "Recepcion" && it.esPseudo })
+    }
+
     private fun crearBaseDatosV5ConSeleccionVieja() {
         crearBaseDatosV2()
         val archivo = context.getDatabasePath("aula21.db")

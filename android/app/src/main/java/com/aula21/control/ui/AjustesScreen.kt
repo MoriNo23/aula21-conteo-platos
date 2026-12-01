@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,10 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Persona
+import com.aula21.control.domain.ReglasCierre
 
 private val DIAS_SEMANA = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
-private val ROLES = listOf("Mesero", "Barra", "Cocina", "Caja", "Gerencia", "Seguridad", "Mantenimiento", "Otro")
-private val ESTADOS = listOf("Activo", "Libre", "Inactivo")
 
 @Composable
 fun AjustesScreen(vm: MainViewModel) {
@@ -53,6 +53,7 @@ fun AjustesScreen(vm: MainViewModel) {
     var dialogoAbierto by remember { mutableStateOf(false) }
     var personaEditada by remember { mutableStateOf<Persona?>(null) }
     var confirmarReinicio by remember { mutableStateOf(false) }
+    var diaExpandido by rememberSaveable { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { vm.cargarTurnoSemana() }
     val selectorImportacion = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -114,24 +115,38 @@ fun AjustesScreen(vm: MainViewModel) {
             item(key = "turno-$dia") {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                diaExpandido = if (diaExpandido == dia) null else dia
+                            }
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            "${DIAS_SEMANA[dia - 1]} · ${vm.turnoPorDia[dia].orEmpty().size} libres",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        vm.personas.filter { it.nombre != "administración" }.forEach { persona ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = persona.id in vm.turnoPorDia[dia].orEmpty(),
-                                    onCheckedChange = { vm.marcarTurnoSemana(dia, persona.id, it) },
-                                )
-                                Text(persona.nombre, style = MaterialTheme.typography.bodyLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${DIAS_SEMANA[dia - 1]} · ${vm.turnoPorDia[dia].orEmpty().size} libres",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(if (diaExpandido == dia) "▴" else "▾")
+                        }
+                        if (diaExpandido == dia) {
+                            vm.personas.filterNot { it.esPseudo }.forEach { persona ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = persona.id in vm.turnoPorDia[dia].orEmpty(),
+                                        onCheckedChange = { vm.marcarTurnoSemana(dia, persona.id, it) },
+                                    )
+                                    Text(persona.nombre, style = MaterialTheme.typography.bodyLarge)
+                                }
                             }
                         }
                     }
@@ -290,13 +305,13 @@ fun AjustesScreen(vm: MainViewModel) {
 @Composable
 private fun EtiquetaEstado(estado: String) {
     val color = when (estado) {
-        "Activo" -> MaterialTheme.colorScheme.tertiaryContainer
-        "Libre" -> MaterialTheme.colorScheme.secondaryContainer
+        ReglasCierre.ESTADO_ACTIVO -> MaterialTheme.colorScheme.tertiaryContainer
+        ReglasCierre.ESTADO_LIBRE -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val texto = when (estado) {
-        "Activo" -> MaterialTheme.colorScheme.onTertiaryContainer
-        "Libre" -> MaterialTheme.colorScheme.onSecondaryContainer
+        ReglasCierre.ESTADO_ACTIVO -> MaterialTheme.colorScheme.onTertiaryContainer
+        ReglasCierre.ESTADO_LIBRE -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(color = color, shape = RoundedCornerShape(50)) {
@@ -317,8 +332,8 @@ private fun DialogoPersona(
 ) {
     var nombre by remember(inicial) { mutableStateOf(inicial?.nombre ?: "") }
     var alias by remember(inicial) { mutableStateOf(inicial?.alias ?: "") }
-    var rol by remember(inicial) { mutableStateOf(inicial?.rol ?: "Mesero") }
-    var estado by remember(inicial) { mutableStateOf(inicial?.estado ?: "Activo") }
+    var rol by remember(inicial) { mutableStateOf(inicial?.rol ?: ReglasCierre.ROL_MESERO) }
+    var estado by remember(inicial) { mutableStateOf(inicial?.estado ?: ReglasCierre.ESTADO_ACTIVO) }
     var menuRol by remember { mutableStateOf(false) }
     var menuEstado by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -362,7 +377,7 @@ private fun DialogoPersona(
                         expanded = menuRol,
                         onDismissRequest = { menuRol = false },
                     ) {
-                        ROLES.forEach { opcion ->
+                        ReglasCierre.ROLES.forEach { opcion ->
                             DropdownMenuItem(
                                 text = { Text(opcion) },
                                 onClick = {
@@ -385,7 +400,7 @@ private fun DialogoPersona(
                         expanded = menuEstado,
                         onDismissRequest = { menuEstado = false },
                     ) {
-                        ESTADOS.forEach { opcion ->
+                        ReglasCierre.ESTADOS.forEach { opcion ->
                             DropdownMenuItem(
                                 text = { Text(opcion) },
                                 onClick = {

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Persona
 import com.aula21.control.domain.LineaConteo
+import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
 import com.aula21.control.domain.formatearFechaTurno
 import com.aula21.control.domain.textoCierre
@@ -41,7 +42,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun CierreScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     val activos = remember(vm.personas) {
-        vm.personas.filter { it.rol == "Mesero" && it.estado == "Activo" }
+        vm.personas.filter { it.rol == ReglasCierre.ROL_MESERO && it.estado == ReglasCierre.ESTADO_ACTIVO }
     }
     val fecha = fechaEfectiva(vm.ahora)
     val lineas = activos.map { persona ->

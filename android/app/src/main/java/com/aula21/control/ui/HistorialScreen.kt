@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Cierre
 import com.aula21.control.domain.LineaConteo
+import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.filtrarCierres
 import com.aula21.control.domain.formatearFechaCorta
 import com.aula21.control.domain.medalla
@@ -66,7 +67,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     var cierreEnCorreccion by remember { mutableStateOf<Cierre?>(null) }
     val conteosCorreccion = remember { mutableStateMapOf<Long, String>() }
     val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
-    val activos = vm.personas.filter { it.rol == "Mesero" && it.estado == "Activo" }
+    val activos = vm.personas.filter { it.rol == ReglasCierre.ROL_MESERO && it.estado == ReglasCierre.ESTADO_ACTIVO }
     val lineas = activos.mapNotNull { persona ->
         val platos = conteosManuales[persona.id]?.toIntOrNull() ?: 0
         if (platos > 0) LineaConteo(persona.id, persona.nombre, platos) else null
