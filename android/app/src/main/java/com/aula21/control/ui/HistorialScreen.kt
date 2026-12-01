@@ -21,6 +21,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,15 +42,14 @@ import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Cierre
 import com.aula21.control.domain.LineaConteo
+import com.aula21.control.domain.filtrarCierres
 import com.aula21.control.domain.formatearFechaCorta
 import com.aula21.control.domain.medalla
 import com.aula21.control.domain.ranking
+import com.aula21.control.domain.resumenHistorial
 import com.aula21.control.domain.textoCierre
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 
 @Composable
 fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
@@ -57,6 +58,11 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     val conteosManuales = remember { mutableStateMapOf<Long, String>() }
     var sinCopy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var busqueda by remember { mutableStateOf("") }
+    var desdeTexto by remember { mutableStateOf("") }
+    var hastaTexto by remember { mutableStateOf("") }
+    var personaFiltro by remember { mutableStateOf<String?>(null) }
+    var menuPersonas by remember { mutableStateOf(false) }
     var cierreEnCorreccion by remember { mutableStateOf<Cierre?>(null) }
     val conteosCorreccion = remember { mutableStateMapOf<Long, String>() }
     val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
@@ -73,27 +79,10 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
         return
     }
 
-    val hoy = LocalDate.now()
-    val mesActual = YearMonth.from(hoy)
-    val lunes = hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val domingo = lunes.plusDays(6)
-
-    val delMes = vm.cierres.filter { YearMonth.from(it.fechaEfectiva) == mesActual }
-    val totalMes = delMes.sumOf { it.totalPlatos }
-    val totalSemana = vm.cierres
-        .filter { !it.fechaEfectiva.isBefore(lunes) && !it.fechaEfectiva.isAfter(domingo) }
-        .sumOf { it.totalPlatos }
-    val diasRegistrados = delMes.map { it.fechaEfectiva }.distinct().size
-    val mejorMesero = delMes
-        .flatMap { it.lineas }
-        .groupBy { it.nombre }
-        .mapValues { (_, lineas) -> lineas.sumOf { it.platos } }
-        .entries
-        .sortedWith(
-            compareByDescending<Map.Entry<String, Int>> { it.value }
-                .thenBy { it.key.lowercase() },
-        )
-        .firstOrNull()
+    val resumen = resumenHistorial(vm.cierres, vm.ahora.toLocalDate())
+    val desde = runCatching { LocalDate.parse(desdeTexto.trim()) }.getOrNull()
+    val hasta = runCatching { LocalDate.parse(hastaTexto.trim()) }.getOrNull()
+    val cierresFiltrados = filtrarCierres(vm.cierres, busqueda, desde, hasta, personaFiltro)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -110,19 +99,73 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ResumenCard("Mes actual", "$totalMes platos", Modifier.weight(1f))
-                ResumenCard("Semana", "$totalSemana platos", Modifier.weight(1f))
+                ResumenCard("Mes actual", "${resumen.totalMes} platos", Modifier.weight(1f))
+                ResumenCard("Semana", "${resumen.totalSemana} platos", Modifier.weight(1f))
             }
         }
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ResumenCard("Días del mes", "$diasRegistrados", Modifier.weight(1f))
+                ResumenCard("Días del mes", "${resumen.diasRegistrados}", Modifier.weight(1f))
                 ResumenCard(
                     "Mejor del mes",
-                    mejorMesero?.let { "${it.key} (${it.value})" } ?: "sin datos",
+                    resumen.mejorDelMes?.let { "${it.first} (${it.second})" }
+                        ?: if (resumen.sinPlatos) "sin platos" else "sin datos",
                     Modifier.weight(1f),
                 )
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = busqueda,
+                    onValueChange = { busqueda = it },
+                    label = { Text("Buscar por nombre o fecha") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = desdeTexto,
+                        onValueChange = { desdeTexto = it },
+                        label = { Text("Desde") },
+                        placeholder = { Text("yyyy-MM-dd") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = hastaTexto,
+                        onValueChange = { hastaTexto = it },
+                        label = { Text("Hasta") },
+                        placeholder = { Text("yyyy-MM-dd") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Box {
+                    OutlinedButton(
+                        onClick = { menuPersonas = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Persona: ${personaFiltro ?: "todas"}")
+                    }
+                    DropdownMenu(
+                        expanded = menuPersonas,
+                        onDismissRequest = { menuPersonas = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("todas") },
+                            onClick = { personaFiltro = null; menuPersonas = false },
+                        )
+                        vm.cierres.flatMap { it.lineas }.map { it.nombre }.distinct().sorted().forEach { nombre ->
+                            DropdownMenuItem(
+                                text = { Text(nombre) },
+                                onClick = { personaFiltro = nombre; menuPersonas = false },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -141,7 +184,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
             }
         }
 
-        if (vm.cierres.isEmpty()) {
+        if (cierresFiltrados.isEmpty()) {
             item {
                 Card {
                     Text(
@@ -152,7 +195,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
             }
         }
 
-        items(vm.cierres, key = { it.id }) { cierre ->
+        items(cierresFiltrados, key = { it.id }) { cierre ->
             TarjetaCierre(
                 cierre = cierre,
                 alCompartir = alCompartir,

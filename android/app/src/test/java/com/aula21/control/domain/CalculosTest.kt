@@ -1,6 +1,8 @@
 package com.aula21.control.domain
 
 import com.aula21.control.data.CenaSeleccion
+import com.aula21.control.data.Cierre
+import com.aula21.control.data.CierreLinea
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,5 +115,75 @@ class CalculosTest {
 
         assertEquals(2, resumen.trabajan)
         assertEquals(1, resumen.libres)
+    }
+
+    private fun cierre(id: Long, fecha: LocalDate, lineas: List<CierreLinea>) = Cierre(
+        id = id,
+        fechaHoraReal = fecha.atTime(18, 30),
+        fechaEfectiva = fecha,
+        totalPlatos = lineas.sumOf { it.platos },
+        lineas = lineas,
+    )
+
+    @Test
+    fun `el total del mes incluye el cierre de la semana que cruza de mes`() {
+        val hoy = LocalDate.of(2026, 12, 1)
+        val cierres = listOf(
+            cierre(1, LocalDate.of(2026, 11, 30), listOf(CierreLinea(1, "Ana", 15))),
+        )
+
+        val resumen = resumenHistorial(cierres, hoy)
+
+        assertEquals(15, resumen.totalMes)
+        assertEquals(15, resumen.totalSemana)
+        assertEquals(1, resumen.diasRegistrados)
+    }
+
+    @Test
+    fun `con dias registrados pero sin platos no dice sin datos`() {
+        val hoy = LocalDate.of(2026, 12, 1)
+        val cierres = listOf(cierre(1, hoy, emptyList()))
+
+        val resumen = resumenHistorial(cierres, hoy)
+
+        assertEquals(1, resumen.diasRegistrados)
+        assertTrue(resumen.sinPlatos)
+        assertEquals(null, resumen.mejorDelMes)
+    }
+
+    @Test
+    fun `mejor del mes suma los platos de todos los dias`() {
+        val hoy = LocalDate.of(2026, 12, 10)
+        val cierres = listOf(
+            cierre(1, hoy, listOf(CierreLinea(1, "Ana", 3), CierreLinea(2, "Beto", 4))),
+            cierre(2, hoy.minusDays(1), listOf(CierreLinea(1, "Ana", 6))),
+        )
+
+        val resumen = resumenHistorial(cierres, hoy)
+
+        assertEquals("Ana" to 9, resumen.mejorDelMes)
+        assertFalse(resumen.sinPlatos)
+    }
+
+    @Test
+    fun `filtra cierres por texto fecha y persona`() {
+        val cierres = listOf(
+            cierre(1, LocalDate.of(2026, 11, 20), listOf(CierreLinea(1, "Ana", 5))),
+            cierre(2, LocalDate.of(2026, 12, 1), listOf(CierreLinea(2, "Beto", 7))),
+        )
+
+        assertEquals(listOf(1L), filtrarCierres(cierres, "ana", null, null, null).map { it.id })
+        assertEquals(
+            listOf(2L),
+            filtrarCierres(cierres, "", LocalDate.of(2026, 12, 1), null, null).map { it.id },
+        )
+        assertEquals(
+            listOf(1L),
+            filtrarCierres(cierres, "", null, LocalDate.of(2026, 11, 30), null).map { it.id },
+        )
+        assertEquals(
+            listOf(2L),
+            filtrarCierres(cierres, "", null, null, "Beto").map { it.id },
+        )
     }
 }

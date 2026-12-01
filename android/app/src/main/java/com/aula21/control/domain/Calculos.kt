@@ -1,10 +1,14 @@
 package com.aula21.control.domain
 
 import com.aula21.control.data.CenaSeleccion
+import com.aula21.control.data.Cierre
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 private val LOCALE_ES = Locale.forLanguageTag("es-VE")
@@ -92,5 +96,61 @@ fun textoCena(fecha: LocalDate, seleccion: List<CenaSeleccion>): String {
         for (persona in incluidas) {
             append("\n").append(persona.nombre)
         }
+    }
+}
+
+data class ResumenHistorial(
+    val totalMes: Int,
+    val totalSemana: Int,
+    val diasRegistrados: Int,
+    val mejorDelMes: Pair<String, Int>?,
+    val sinPlatos: Boolean,
+)
+
+fun resumenHistorial(cierres: List<Cierre>, hoy: LocalDate): ResumenHistorial {
+    val lunes = hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val domingo = lunes.plusDays(6)
+    val enSemana = { fecha: LocalDate -> !fecha.isBefore(lunes) && !fecha.isAfter(domingo) }
+    val mes = YearMonth.from(hoy)
+    val delMes = cierres.filter {
+        YearMonth.from(it.fechaEfectiva) == mes || enSemana(it.fechaEfectiva)
+    }
+    val mejor = delMes
+        .flatMap { it.lineas }
+        .groupBy { it.nombre }
+        .mapValues { (_, lineas) -> lineas.sumOf { it.platos } }
+        .entries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenBy { it.key.lowercase(Locale.ROOT) },
+        )
+        .firstOrNull()
+        ?.let { it.key to it.value }
+    return ResumenHistorial(
+        totalMes = delMes.sumOf { it.totalPlatos },
+        totalSemana = cierres.filter { enSemana(it.fechaEfectiva) }.sumOf { it.totalPlatos },
+        diasRegistrados = delMes.map { it.fechaEfectiva }.distinct().size,
+        mejorDelMes = mejor,
+        sinPlatos = delMes.isNotEmpty() && mejor == null,
+    )
+}
+
+fun filtrarCierres(
+    cierres: List<Cierre>,
+    texto: String,
+    desde: LocalDate?,
+    hasta: LocalDate?,
+    persona: String?,
+): List<Cierre> {
+    val busqueda = texto.trim().lowercase(Locale.ROOT)
+    return cierres.filter { cierre ->
+        val coincideTexto = busqueda.isEmpty() ||
+            cierre.fechaEfectiva.toString().contains(busqueda) ||
+            cierre.lineas.any { it.nombre.lowercase(Locale.ROOT).contains(busqueda) }
+        val coincideDesde = desde == null || !cierre.fechaEfectiva.isBefore(desde)
+        val coincideHasta = hasta == null || !cierre.fechaEfectiva.isAfter(hasta)
+        val coincidePersona = persona.isNullOrBlank() ||
+            cierre.lineas.any { it.nombre == persona }
+        coincideTexto && coincideDesde && coincideHasta && coincidePersona
     }
 }
