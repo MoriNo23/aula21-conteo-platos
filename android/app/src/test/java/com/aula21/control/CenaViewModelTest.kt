@@ -2,6 +2,7 @@ package com.aula21.control
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -65,6 +66,22 @@ class CenaViewModelTest {
         assertSame(recursos, main.recursos)
         assertSame(recursos, cena.recursos)
         assertSame(recursos.repositorio,(main.recursos.repositorio))
+    }
+
+    @Test
+    fun `agregar invitado suma al total y al copy sin persistirlo`() {
+        sembrarTurnoHoy()
+        val vm = CenaViewModel(context)
+        esperar { !vm.cargando }
+        val antes = vm.totalIncluidos
+
+        vm.agregarInvitado("Invitado")
+
+        assertEquals(antes + 1, vm.totalIncluidos)
+        assertTrue("Invitado" in vm.textoCena())
+        Repositorio(context).use { repo ->
+            assertFalse(repo.cenaSeleccion(vm.fecha).any { it.nombre == "Invitado" })
+        }
     }
 
     private fun sembrarTurnoHoy() {

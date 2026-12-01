@@ -285,6 +285,19 @@ class CenaSeleccionTest {
         assertTrue(repo.personas().any { it.nombre == "Recepcion" && it.esPseudo })
     }
 
+    @Test
+    fun `cenaSeleccion marca quien libra ese dia`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(7)
+        val sergio = repo.personas().first { it.nombre == "Sergio" }.id
+        val maria = repo.personas().first { it.nombre == "María" }.id
+
+        val seleccion = repo.cenaSeleccion(dia)
+
+        assertTrue(seleccion.single { it.personaId == sergio }.libre)
+        assertFalse(seleccion.single { it.personaId == maria }.libre)
+    }
+
     private fun crearBaseDatosV5ConSeleccionVieja() {
         crearBaseDatosV2()
         val archivo = context.getDatabasePath("aula21.db")

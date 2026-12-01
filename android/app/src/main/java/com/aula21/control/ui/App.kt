@@ -101,6 +101,7 @@ fun Aula21App() {
                 }
                 Pantalla.CENA -> CenaScreen(
                     vm = cenaVm,
+                    personas = vm.personas,
                     onCopiarCena = { texto -> copiarTexto(context, texto) },
                     onCompartirCena = { texto -> compartirTexto(context, texto) },
                     onIrAAjustes = { indice = Pantalla.AJUSTES.ordinal },

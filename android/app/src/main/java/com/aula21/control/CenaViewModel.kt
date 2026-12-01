@@ -57,6 +57,20 @@ class CenaViewModel(
         }
     }
 
+    fun agregarInvitado(nombre: String) {
+        val nombreLimpio = nombre.trim()
+        if (nombreLimpio.isEmpty()) return
+        val idTemporal = -(seleccion.count { it.personaId < 0 } + 1).toLong()
+        seleccion = seleccion + CenaSeleccion(
+            fecha = fecha,
+            personaId = idTemporal,
+            nombre = nombreLimpio,
+            incluida = true,
+            registradoEn = LocalDateTime.now(),
+            libre = false,
+        )
+    }
+
     fun marcar(personaId: Long, incluida: Boolean) {
         val fechaActual = fecha
         viewModelScope.launch {

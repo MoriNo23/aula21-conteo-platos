@@ -490,6 +490,7 @@ class Repositorio(context: Context) :
 
     fun cenaSeleccion(fecha: LocalDate): List<CenaSeleccion> {
         sembrarCena(fecha)
+        val libres = turnoSemana()[fecha.dayOfWeek.value].orEmpty()
         val lista = mutableListOf<CenaSeleccion>()
         readableDatabase.rawQuery(
             """
@@ -509,6 +510,7 @@ class Repositorio(context: Context) :
                     nombre = c.getString(2),
                     incluida = c.getInt(3) != 0,
                     registradoEn = LocalDateTime.parse(c.getString(4)),
+                    libre = c.getLong(1) in libres,
                 )
             }
         }

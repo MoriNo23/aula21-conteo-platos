@@ -88,7 +88,7 @@ fun resumenCena(seleccion: List<CenaSeleccion>): ResumenCena = ResumenCena(
 )
 
 fun textoCena(fecha: LocalDate, seleccion: List<CenaSeleccion>): String {
-    val incluidas = seleccion.filter { it.incluida }
+    val incluidas = seleccion.filter { it.incluida && !it.libre }
     return buildString {
         append("🍽️ CENA DEL TURNO — AULA 21\n")
         append("🗓️ FECHA: ${formatearFechaTurno(fecha)}\n")
