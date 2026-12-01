@@ -1,6 +1,7 @@
 package com.aula21.control.ui
 
 import android.content.ClipData
+import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -30,7 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.aula21.control.Aula21Container
 import com.aula21.control.CenaViewModel
 import com.aula21.control.MainViewModel
 import java.io.File
@@ -43,8 +48,19 @@ private enum class Pantalla(val etiqueta: String, val icono: ImageVector) {
 }
 
 @Composable
-fun Aula21App(vm: MainViewModel = viewModel(), cenaVm: CenaViewModel = viewModel()) {
+fun Aula21App() {
     val context = LocalContext.current
+    val recursos = remember { Aula21Container(context.applicationContext) }
+    val factory = viewModelFactory {
+        initializer {
+            MainViewModel(this[APPLICATION_KEY] as Application, recursos)
+        }
+        initializer {
+            CenaViewModel(this[APPLICATION_KEY] as Application, recursos)
+        }
+    }
+    val vm: MainViewModel = viewModel(factory = factory)
+    val cenaVm: CenaViewModel = viewModel(factory = factory)
     val snackbar = remember { SnackbarHostState() }
     var indice by rememberSaveable { mutableIntStateOf(0) }
     val pantalla = Pantalla.entries[indice]

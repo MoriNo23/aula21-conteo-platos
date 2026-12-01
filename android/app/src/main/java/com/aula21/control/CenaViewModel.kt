@@ -7,25 +7,21 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aula21.control.data.CenaSeleccion
-import com.aula21.control.data.Repositorio
 import com.aula21.control.domain.fechaEfectiva
 import com.aula21.control.domain.textoCena
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class CenaViewModel(
     application: Application,
-    private val abrirRepositorio: () -> Repositorio = { Repositorio(application) },
+    val recursos: Aula21Container = Aula21Container(application),
 ) : AndroidViewModel(application) {
 
-    constructor(application: Application) : this(application, { Repositorio(application) })
-
-    private val mutex = Mutex()
+    constructor(application: Application) : this(application, Aula21Container(application))
 
     var fecha by mutableStateOf(fechaEfectiva(LocalDateTime.now()))
         private set
@@ -37,7 +33,7 @@ class CenaViewModel(
         private set
 
     val totalIncluidos: Int
-        get() = seleccion.count { it.incluida }
+        get() = seleccion.count { it.incluida && !it.libre }
 
     init {
         recargar()
@@ -50,15 +46,8 @@ class CenaViewModel(
     private suspend fun cargar() {
         cargando = true
         try {
-            val lista = mutex.withLock {
-                withContext(Dispatchers.IO) {
-                    val repo = abrirRepositorio()
-                    try {
-                        repo.cenaSeleccion(fecha)
-                    } finally {
-                        repo.close()
-                    }
-                }
+            val lista = recursos.mutex.withLock {
+                withContext(Dispatchers.IO) { recursos.repositorio.cenaSeleccion(fecha) }
             }
             seleccion = lista
         } catch (e: Exception) {
@@ -72,14 +61,13 @@ class CenaViewModel(
         val fechaActual = fecha
         viewModelScope.launch {
             try {
-                mutex.withLock {
+                recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        val repo = abrirRepositorio()
-                        try {
-                            repo.marcarCena(fecha = fechaActual, personaId = personaId, incluida = incluida)
-                        } finally {
-                            repo.close()
-                        }
+                        recursos.repositorio.marcarCena(
+                            fecha = fechaActual,
+                            personaId = personaId,
+                            incluida = incluida,
+                        )
                     }
                 }
                 cargar()
@@ -94,5 +82,4 @@ class CenaViewModel(
     fun limpiarMensaje() {
         mensaje = null
     }
-
 }

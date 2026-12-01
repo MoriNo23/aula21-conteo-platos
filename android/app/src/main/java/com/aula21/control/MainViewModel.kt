@@ -29,11 +29,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(
+    application: Application,
+    val recursos: Aula21Container = Aula21Container(application),
+) : AndroidViewModel(application) {
 
-    private var repositorio = Repositorio(application)
     private val importador = ImportadorBaseDatos(application)
-    private val mutex = Mutex()
 
     var personas by mutableStateOf<List<Persona>>(emptyList())
         private set
@@ -69,9 +70,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun cargarTodo() {
-        val (listaPersonas, listaCierres) = mutex.withLock {
+        val (listaPersonas, listaCierres) = recursos.mutex.withLock {
             withContext(Dispatchers.IO) {
-                repositorio.personas() to repositorio.cierres()
+                recursos.repositorio.personas() to recursos.repositorio.cierres()
             }
         }
         personas = listaPersonas
@@ -84,9 +85,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ahora = real
         viewModelScope.launch {
             try {
-                mutex.withLock {
+                recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        repositorio.guardarCierre(
+                        recursos.repositorio.guardarCierre(
                             real,
                             lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
                         )
@@ -110,9 +111,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val real = LocalDateTime.now()
         viewModelScope.launch {
             try {
-                mutex.withLock {
+                recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        repositorio.guardarCierre(
+                        recursos.repositorio.guardarCierre(
                             real,
                             lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
                             fecha,
@@ -133,9 +134,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val real = LocalDateTime.now()
         viewModelScope.launch {
             try {
-                mutex.withLock {
+                recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        repositorio.guardarCierre(
+                        recursos.repositorio.guardarCierre(
                             real,
                             lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
                             fechaTurno = fecha,
@@ -155,15 +156,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cargarTurnoSemana() {
         viewModelScope.launch {
             try {
-                val turnos = mutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        val repo = Repositorio(getApplication())
-                        try {
-                            repo.turnoSemana()
-                        } finally {
-                            repo.close()
-                        }
-                    }
+                val turnos = recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) { recursos.repositorio.turnoSemana() }
                 }
                 turnoPorDia = turnos
             } catch (e: Exception) {
@@ -175,14 +169,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun marcarTurnoSemana(diaSemana: Int, personaId: Long, trabaja: Boolean) {
         viewModelScope.launch {
             try {
-                mutex.withLock {
+                recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        val repo = Repositorio(getApplication())
-                        try {
-                            repo.marcarTurnoSemana(diaSemana, personaId, trabaja)
-                        } finally {
-                            repo.close()
-                        }
+                        recursos.repositorio.marcarTurnoSemana(diaSemana, personaId, trabaja)
                     }
                 }
                 cargarTurnoSemana()
@@ -195,8 +184,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun guardarPersona(persona: Persona) {
         viewModelScope.launch {
             try {
-                mutex.withLock {
-                    withContext(Dispatchers.IO) { repositorio.guardarPersona(persona) }
+                recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) { recursos.repositorio.guardarPersona(persona) }
                 }
                 cargarTodo()
                 mensaje = "Personal actualizado"
@@ -211,8 +200,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun reiniciarCierres() {
         viewModelScope.launch {
             try {
-                mutex.withLock {
-                    withContext(Dispatchers.IO) { repositorio.reiniciarCierres() }
+                recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) { recursos.repositorio.reiniciarCierres() }
                 }
                 cargarTodo()
                 conteos.clear()
@@ -226,12 +215,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportarBaseDatos(alCompartir: (File) -> Unit) {
         viewModelScope.launch {
             try {
-                val archivo = mutex.withLock {
+                val archivo = recursos.mutex.withLock {
                     withContext(Dispatchers.IO) {
                         val nombre = "aula21-" +
                             LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".db"
                         val destino = File(getApplication<Application>().cacheDir, nombre)
-                        repositorio.archivoBaseDatos().copyTo(destino, overwrite = true)
+                        recursos.repositorio.archivoBaseDatos().copyTo(destino, overwrite = true)
                         destino
                     }
                 }
@@ -264,15 +253,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 try {
-                    mutex.withLock {
+                    recursos.mutex.withLock {
                         withContext(Dispatchers.IO) {
-                            importador.importar(archivo, repositorio)
-                        }.also { repositorio = it }
+                            importador.importar(archivo, recursos.repositorio)
+                        }.also { recursos.repositorio = it }
                     }
                 } catch (e: Exception) {
-                    mutex.withLock {
-                        repositorio.close()
-                        repositorio = Repositorio(getApplication())
+                    recursos.mutex.withLock {
+                        recursos.repositorio.close()
+                        recursos.repositorio = Repositorio(getApplication())
                     }
                     runCatching { cargarTodo() }
                     val detalle = e.message?.takeIf { it.isNotBlank() } ?: "error desconocido"

@@ -2,6 +2,7 @@ package com.aula21.control
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,22 +57,14 @@ class CenaViewModelTest {
     }
 
     @Test
-    fun `cada operacion usa una conexion nueva para ver la base importada`() {
-        sembrarTurnoHoy()
-        val abiertas = mutableListOf<Repositorio>()
-        val vm = CenaViewModel(context, abrirRepositorio = {
-            Repositorio(context).also { abiertas += it }
-        })
+    fun `dos viewmodels comparten el repositorio y el mutex del contenedor`() {
+        val recursos = Aula21Container(context)
+        val main = MainViewModel(context, recursos)
+        val cena = CenaViewModel(context, recursos)
 
-        esperar { !vm.cargando }
-        assertEquals(1, abiertas.size)
-
-        val personaId = vm.seleccion.first { it.incluida }.personaId
-        vm.marcar(personaId = personaId, incluida = false)
-        esperar { vm.seleccion.single { it.personaId == personaId }.incluida.not() }
-
-        // Una para marcar y otra para la recarga que sigue al marcaje.
-        assertEquals(3, abiertas.size)
+        assertSame(recursos, main.recursos)
+        assertSame(recursos, cena.recursos)
+        assertSame(recursos.repositorio,(main.recursos.repositorio))
     }
 
     private fun sembrarTurnoHoy() {
