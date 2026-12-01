@@ -23,6 +23,8 @@ class CenaViewModel(
 
     constructor(application: Application) : this(application, Aula21Container(application))
 
+    private var invitados: List<CenaSeleccion> = emptyList()
+
     var fecha by mutableStateOf(fechaEfectiva(LocalDateTime.now()))
         private set
     var seleccion by mutableStateOf<List<CenaSeleccion>>(emptyList())
@@ -49,7 +51,7 @@ class CenaViewModel(
             val lista = recursos.mutex.withLock {
                 withContext(Dispatchers.IO) { recursos.repositorio.cenaSeleccion(fecha) }
             }
-            seleccion = lista
+            seleccion = lista + invitados.filter { it.fecha == fecha }
         } catch (e: Exception) {
             mensaje = "No se pudo cargar la cena: ${e.message ?: "error desconocido"}"
         } finally {
@@ -60,8 +62,8 @@ class CenaViewModel(
     fun agregarInvitado(nombre: String) {
         val nombreLimpio = nombre.trim()
         if (nombreLimpio.isEmpty()) return
-        val idTemporal = -(seleccion.count { it.personaId < 0 } + 1).toLong()
-        seleccion = seleccion + CenaSeleccion(
+        val idTemporal = -(invitados.size + 1).toLong()
+        val invitado = CenaSeleccion(
             fecha = fecha,
             personaId = idTemporal,
             nombre = nombreLimpio,
@@ -69,9 +71,20 @@ class CenaViewModel(
             registradoEn = LocalDateTime.now(),
             libre = false,
         )
+        invitados = invitados + invitado
+        seleccion = seleccion + invitado
     }
 
     fun marcar(personaId: Long, incluida: Boolean) {
+        if (personaId < 0) {
+            invitados = invitados.map {
+                if (it.personaId == personaId) it.copy(incluida = incluida) else it
+            }
+            seleccion = seleccion.map {
+                if (it.personaId == personaId) it.copy(incluida = incluida) else it
+            }
+            return
+        }
         val fechaActual = fecha
         viewModelScope.launch {
             try {

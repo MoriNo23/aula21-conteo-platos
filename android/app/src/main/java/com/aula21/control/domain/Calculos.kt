@@ -2,6 +2,7 @@ package com.aula21.control.domain
 
 import com.aula21.control.data.CenaSeleccion
 import com.aula21.control.data.Cierre
+import com.aula21.control.data.CierreLinea
 
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -153,4 +154,18 @@ fun filtrarCierres(
             cierre.lineas.any { it.nombre == persona }
         coincideTexto && coincideDesde && coincideHasta && coincidePersona
     }
+}
+
+fun lineasParaCorregir(
+    activos: List<com.aula21.control.data.Persona>,
+    originales: List<CierreLinea>,
+    conteos: Map<Long, String>,
+): List<LineaConteo> {
+    val editables = activos.mapNotNull { persona ->
+        val platos = conteos[persona.id]?.toIntOrNull() ?: 0
+        if (platos > 0) LineaConteo(persona.id, persona.nombre, platos) else null
+    }
+    val conservadas = originales.filter { linea -> activos.none { it.id == linea.personaId } }
+        .map { LineaConteo(it.personaId, it.nombre, it.platos) }
+    return editables + conservadas
 }

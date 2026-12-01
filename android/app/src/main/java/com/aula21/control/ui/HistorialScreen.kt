@@ -44,6 +44,7 @@ import com.aula21.control.data.Cierre
 import com.aula21.control.domain.LineaConteo
 import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.filtrarCierres
+import com.aula21.control.domain.lineasParaCorregir
 import com.aula21.control.domain.formatearFechaCorta
 import com.aula21.control.domain.medalla
 import com.aula21.control.domain.ranking
@@ -311,10 +312,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     }
 
     cierreEnCorreccion?.let { cierre ->
-        val lineasCorregidas = activos.mapNotNull { persona ->
-            val platos = conteosCorreccion[persona.id]?.toIntOrNull() ?: 0
-            if (platos > 0) LineaConteo(persona.id, persona.nombre, platos) else null
-        }
+        val lineasCorregidas = lineasParaCorregir(activos, cierre.lineas, conteosCorreccion)
         AlertDialog(
             onDismissRequest = { cierreEnCorreccion = null },
             title = { Text("Corregir cierre del ${formatearFechaCorta(cierre.fechaEfectiva)}") },

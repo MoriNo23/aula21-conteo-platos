@@ -84,6 +84,22 @@ class CenaViewModelTest {
         }
     }
 
+    @Test
+    fun `un invitado sigue en el total y el copy despues de marcar otra persona`() {
+        sembrarTurnoHoy()
+        val vm = CenaViewModel(context)
+        esperar { !vm.cargando }
+        val antes = vm.totalIncluidos
+
+        vm.agregarInvitado("Invitado")
+        val personaId = vm.seleccion.first { it.personaId > 0 && it.incluida }.personaId
+        vm.marcar(personaId, false)
+        esperar { vm.seleccion.none { it.personaId == personaId && it.incluida } }
+
+        assertEquals(antes, vm.totalIncluidos)
+        assertTrue("Invitado" in vm.textoCena())
+    }
+
     private fun sembrarTurnoHoy() {
         val dia = fechaEfectiva(LocalDateTime.now())
         Repositorio(context).use { repo ->

@@ -158,6 +158,18 @@ class ImportadorBaseDatosTest {
     }
 
     @Test
+    fun `importa un respaldo v10 sin las tablas de sincronizacion`() {
+        crearDatosActuales()
+        val origen = crearRespaldo(version = 10, conTablasV2 = false)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(10, repositorio.readableDatabase.version)
+        assertEquals(9, repositorio.cierres().single().totalPlatos)
+        assertFalse(contieneTabla(repositorio, "operacion_sincronizacion"))
+    }
+
+    @Test
     fun `rechaza un respaldo v10 sin es_pseudo y conserva la base actual`() {
         crearDatosActuales()
         val incompleto = crearRespaldo(version = 10, conEsPseudo = false)

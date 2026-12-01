@@ -3,6 +3,7 @@ package com.aula21.control.domain
 import com.aula21.control.data.CenaSeleccion
 import com.aula21.control.data.Cierre
 import com.aula21.control.data.CierreLinea
+import com.aula21.control.data.Persona
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,6 +164,24 @@ class CalculosTest {
 
         assertEquals("Ana" to 9, resumen.mejorDelMes)
         assertFalse(resumen.sinPlatos)
+    }
+
+    @Test
+    fun `corregir conserva lineas de personas que ya no estan activas`() {
+        val fecha = LocalDate.of(2026, 11, 22)
+        val activos = listOf(Persona(id = 1, nombre = "Ana", rol = "Mesero", estado = "Activo"))
+        val lineasOriginales = listOf(
+            CierreLinea(1, "Ana", 5),
+            CierreLinea(2, "Beto", 4),
+        )
+        val conteos = mapOf(1L to "8")
+
+        val resultado = lineasParaCorregir(activos, lineasOriginales, conteos)
+
+        assertEquals(
+            listOf(LineaConteo(1, "Ana", 8), LineaConteo(2, "Beto", 4)),
+            resultado.sortedBy { it.personaId },
+        )
     }
 
     @Test

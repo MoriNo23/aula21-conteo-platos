@@ -49,7 +49,7 @@ class ImportadorBaseDatos(context: Context) {
                 if (versionBase !in VERSION_MINIMA..VERSION_ACTUAL) {
                     throw ImportacionBaseDatosException("La versión de la base de datos no es compatible")
                 }
-                if (versionBase >= 2) {
+                if (versionBase >= 2 && versionBase < VERSION_ACTUAL) {
                     val faltantesV2 = TABLAS_V2.filterNot { it in tablas }
                     if (faltantesV2.isNotEmpty()) {
                         throw ImportacionBaseDatosException(
@@ -57,7 +57,7 @@ class ImportadorBaseDatos(context: Context) {
                         )
                     }
                 }
-                if (versionBase >= 3) {
+                if (versionBase >= 3 && versionBase < VERSION_ACTUAL) {
                     val faltantesV3 = TABLAS_V3.filterNot { it in tablas }
                     if (faltantesV3.isNotEmpty()) {
                         throw ImportacionBaseDatosException(
@@ -294,6 +294,6 @@ class ImportadorBaseDatos(context: Context) {
         private val TABLAS_V7 = TABLAS_V6
         private val TABLAS_V8 = TABLAS_V7
         private val TABLAS_V9 = TABLAS_V8
-        private val TABLAS_V10 = TABLAS_V9
+        private val TABLAS_V10 = TABLAS_REQUERIDAS + setOf("cena_seleccion", "turno_dia", "turno_semana")
     }
 }
