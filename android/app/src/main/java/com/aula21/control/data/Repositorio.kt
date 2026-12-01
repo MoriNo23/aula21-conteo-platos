@@ -406,17 +406,23 @@ class Repositorio(context: Context) :
 
         db.beginTransaction()
         try {
-            val idCierre = db.insertOrThrow(
-                "cierre",
-                null,
-                ContentValues().apply {
-                    put("fecha_hora_real", real.toString())
-                    put("fecha_efectiva", (fechaTurno ?: fechaEfectiva(real)).toString())
-                    put("total_platos", total)
-                    put("encargado", encargado)
-                    put("estado", estado)
-                },
-            )
+            val fechaEfectivaCierre = (fechaTurno ?: fechaEfectiva(real)).toString()
+            val valores = ContentValues().apply {
+                put("fecha_hora_real", real.toString())
+                put("fecha_efectiva", fechaEfectivaCierre)
+                put("total_platos", total)
+                put("encargado", encargado)
+                put("estado", estado)
+            }
+            val idCierre = if (cierreId == null) {
+                db.insertOrThrow("cierre", null, valores)
+            } else {
+                registrarAuditoria(db, cierreId, real)
+                val filas = db.update("cierre", valores, "id = ?", arrayOf(cierreId.toString()))
+                check(filas > 0) { "El cierre $cierreId no existe" }
+                db.delete("cierre_linea", "cierre_id = ?", arrayOf(cierreId.toString()))
+                cierreId
+            }
             for (linea in validas) {
                 db.insertOrThrow(
                     "cierre_linea",
@@ -436,6 +442,51 @@ class Repositorio(context: Context) :
         }
     }
 
+    private fun registrarAuditoria(db: SQLiteDatabase, cierreId: Long, momento: LocalDateTime) {
+        val anteriores = mutableListOf<Pair<Long, Int>>()
+        db.rawQuery(
+            "SELECT persona_id, platos FROM cierre_linea WHERE cierre_id = ?",
+            arrayOf(cierreId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) anteriores += c.getLong(0) to c.getInt(1)
+        }
+        for ((personaId, platos) in anteriores) {
+            db.insertOrThrow(
+                "cierre_auditoria",
+                null,
+                ContentValues().apply {
+                    put("cierre_id", cierreId)
+                    put("persona_id", personaId)
+                    put("valor_anterior", platos)
+                    put("autor", ReglasCierre.ENCARGADO_MANUAL)
+                    put("momento", momento.toString())
+                },
+            )
+        }
+    }
+
+    fun auditoriaCierre(cierreId: Long): List<AuditoriaCierre> {
+        val lista = mutableListOf<AuditoriaCierre>()
+        readableDatabase.rawQuery(
+            """
+            SELECT id, cierre_id, persona_id, valor_anterior, autor, momento
+            FROM cierre_auditoria WHERE cierre_id = ? ORDER BY id
+            """.trimIndent(),
+            arrayOf(cierreId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                lista += AuditoriaCierre(
+                    id = c.getLong(0),
+                    cierreId = c.getLong(1),
+                    personaId = c.getLong(2),
+                    valorAnterior = c.getInt(3),
+                    autor = c.getString(4),
+                    momento = LocalDateTime.parse(c.getString(5)),
+                )
+            }
+        }
+        return lista
+    }
 
     fun cenaSeleccion(fecha: LocalDate): List<CenaSeleccion> {
         sembrarCena(fecha)

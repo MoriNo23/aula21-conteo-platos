@@ -15,6 +15,7 @@ import com.aula21.control.data.ImportadorBaseDatos
 import com.aula21.control.data.Persona
 import com.aula21.control.data.Repositorio
 import com.aula21.control.domain.LineaConteo
+import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
 import com.aula21.control.domain.textoCierre
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             real,
                             lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
                             fecha,
+                            encargado = ReglasCierre.ENCARGADO_MANUAL,
                         )
                     }
                 }
@@ -123,6 +125,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 alCompartir?.invoke(textoCierre(fecha, lineas))
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun corregirCierre(id: Long, fecha: LocalDate, lineas: List<LineaConteo>) {
+        val real = LocalDateTime.now()
+        viewModelScope.launch {
+            try {
+                mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        repositorio.guardarCierre(
+                            real,
+                            lineas.map { CierreLinea(it.personaId, it.nombre, it.platos) },
+                            fechaTurno = fecha,
+                            cierreId = id,
+                            estado = ReglasCierre.ESTADO_CORREGIDO,
+                        )
+                    }
+                }
+                cargarTodo()
+                mensaje = "Cierre corregido"
+            } catch (e: Exception) {
+                mensaje = "No se pudo corregir: ${e.message ?: "error desconocido"}"
             }
         }
     }

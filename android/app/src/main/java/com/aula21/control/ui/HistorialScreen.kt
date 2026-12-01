@@ -22,6 +22,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +57,8 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     val conteosManuales = remember { mutableStateMapOf<Long, String>() }
     var sinCopy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var cierreEnCorreccion by remember { mutableStateOf<Cierre?>(null) }
+    val conteosCorreccion = remember { mutableStateMapOf<Long, String>() }
     val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
     val activos = vm.personas.filter { it.rol == "Mesero" && it.estado == "Activo" }
     val lineas = activos.mapNotNull { persona ->
@@ -124,7 +127,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
         }
 
         item {
-            Button(
+            OutlinedButton(
                 onClick = {
                     fechaTexto = ""
                     conteosManuales.clear()
@@ -134,7 +137,7 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Agregar cierre de descanso")
+                Text("Registrar cierre manual")
             }
         }
 
@@ -150,7 +153,18 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
         }
 
         items(vm.cierres, key = { it.id }) { cierre ->
-            TarjetaCierre(cierre, alCompartir)
+            TarjetaCierre(
+                cierre = cierre,
+                alCompartir = alCompartir,
+                onCorregir = {
+                    cierreEnCorreccion = cierre
+                    conteosCorreccion.clear()
+                    cierre.lineas.forEach { linea ->
+                        conteosCorreccion[linea.personaId] = linea.platos.toString()
+                    }
+                    error = null
+                },
+            )
         }
     }
 
@@ -251,6 +265,74 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
             },
         )
     }
+
+    cierreEnCorreccion?.let { cierre ->
+        val lineasCorregidas = activos.mapNotNull { persona ->
+            val platos = conteosCorreccion[persona.id]?.toIntOrNull() ?: 0
+            if (platos > 0) LineaConteo(persona.id, persona.nombre, platos) else null
+        }
+        AlertDialog(
+            onDismissRequest = { cierreEnCorreccion = null },
+            title = { Text("Corregir cierre del ${formatearFechaCorta(cierre.fechaEfectiva)}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Se guardará el valor anterior en auditoría. La fila original no se borra.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    error?.let { mensaje ->
+                        Text(mensaje, color = MaterialTheme.colorScheme.error)
+                    }
+                    for (persona in activos) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                persona.nombre,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            OutlinedTextField(
+                                value = conteosCorreccion[persona.id] ?: "",
+                                onValueChange = { valor ->
+                                    conteosCorreccion[persona.id] = valor.filter { it.isDigit() }.take(3)
+                                    error = null
+                                },
+                                modifier = Modifier.width(96.dp),
+                                singleLine = true,
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (lineasCorregidas.isEmpty()) {
+                            error = "Ingresa al menos un plato"
+                        } else {
+                            vm.corregirCierre(cierre.id, cierre.fechaEfectiva, lineasCorregidas)
+                            cierreEnCorreccion = null
+                        }
+                    },
+                ) {
+                    Text("Guardar corrección")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cierreEnCorreccion = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -281,7 +363,11 @@ private fun ResumenCard(titulo: String, valor: String, modifier: Modifier = Modi
 }
 
 @Composable
-private fun TarjetaCierre(cierre: Cierre, alCompartir: (String) -> Unit) {
+private fun TarjetaCierre(
+    cierre: Cierre,
+    alCompartir: (String) -> Unit,
+    onCorregir: () -> Unit,
+) {
     val lineas = ranking(
         cierre.lineas.map { LineaConteo(it.personaId, it.nombre, it.platos) },
     )
@@ -325,19 +411,24 @@ private fun TarjetaCierre(cierre: Cierre, alCompartir: (String) -> Unit) {
                 )
             }
 
-            TextButton(
-                onClick = {
-                    alCompartir(
-                        textoCierre(
-                            cierre.fechaEfectiva,
-                            cierre.lineas.map {
-                                LineaConteo(it.personaId, it.nombre, it.platos)
-                            },
-                        ),
-                    )
-                },
-            ) {
-                Text("Compartir de nuevo")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCorregir) {
+                    Text("Corregir")
+                }
+                TextButton(
+                    onClick = {
+                        alCompartir(
+                            textoCierre(
+                                cierre.fechaEfectiva,
+                                cierre.lineas.map {
+                                    LineaConteo(it.personaId, it.nombre, it.platos)
+                                },
+                            ),
+                        )
+                    },
+                ) {
+                    Text("Compartir de nuevo")
+                }
             }
         }
     }

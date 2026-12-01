@@ -103,6 +103,36 @@ class RepositorioTest {
     }
 
     @Test
+    fun `corregir cierre conserva la fila y guarda la auditoria de los valores anteriores`() {
+        val repo = abrirRepositorio()
+        val real = LocalDateTime.of(2026, 11, 22, 18, 30)
+        val id = repo.guardarCierre(
+            real,
+            listOf(CierreLinea(7, "Ana", 9), CierreLinea(8, "Beto", 3)),
+        )
+
+        val corregido = repo.guardarCierre(
+            real.plusMinutes(10),
+            listOf(CierreLinea(7, "Ana", 12)),
+            fechaTurno = LocalDate.of(2026, 11, 22),
+            cierreId = id,
+            estado = "corregido",
+        )
+
+        assertEquals(id, corregido)
+        assertEquals(1, repo.cierres().size)
+        val cierre = repo.cierres().single()
+        assertEquals(12, cierre.totalPlatos)
+        assertEquals("Ana", cierre.lineas.single().nombre)
+        assertEquals("corregido", cierre.estado)
+        val auditoria = repo.auditoriaCierre(id)
+        assertEquals(2, auditoria.size)
+        assertEquals(9, auditoria.single { it.personaId == 7L }.valorAnterior)
+        assertEquals(3, auditoria.single { it.personaId == 8L }.valorAnterior)
+        assertEquals("manual", auditoria.single { it.personaId == 7L }.autor)
+    }
+
+    @Test
     fun `un cierre normal queda visible en historial`() {
         val repo = abrirRepositorio()
 
