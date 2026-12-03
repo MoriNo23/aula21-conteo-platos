@@ -35,13 +35,13 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v12 conserva cierres y lineas`() {
+    fun `la migracion v1 a v13 conserva cierres y lineas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
-        assertEquals(12, repo.readableDatabase.version)
+        assertEquals(13, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
@@ -53,7 +53,7 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v12 agrega es_pseudo y retira la tabla de sincronizacion`() {
+    fun `la migracion v1 a v13 agrega es_pseudo y retira la tabla de sincronizacion`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
@@ -85,12 +85,12 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v11 a v12 retira la columna muerta y conserva cierres lineas y auditoria`() {
+    fun `la migracion v11 a v13 retira la columna muerta y conserva cierres lineas y auditoria`() {
         crearBaseDatosV11()
 
         val repo = abrirRepositorio()
 
-        assertEquals(12, repo.readableDatabase.version)
+        assertEquals(13, repo.readableDatabase.version)
         assertFalse(columnas(repo, "cierre").contains("sincronizado"))
         assertEquals(2, filas(repo, "cierre_linea"))
         assertEquals(1, filas(repo, "cierre_auditoria"))
@@ -101,7 +101,7 @@ class RepositorioTest {
     }
 
     @Test
-    fun `tras la migracion a v12 el borrado en cascada sigue vivo`() {
+    fun `tras la migracion a v13 el borrado en cascada sigue vivo`() {
         crearBaseDatosV11()
 
         val repo = abrirRepositorio()
@@ -356,5 +356,125 @@ class RepositorioTest {
         } finally {
             db.close()
         }
+    }
+
+    private fun crearBaseDatosV12() {
+        val archivo = context.getDatabasePath("aula21.db")
+        archivo.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(archivo, null)
+        try {
+            db.execSQL(
+                """
+                CREATE TABLE persona (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nombre TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    rol TEXT NOT NULL,
+                    estado TEXT NOT NULL,
+                    alias TEXT NOT NULL DEFAULT '',
+                    es_pseudo INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE cierre (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fecha_hora_real TEXT NOT NULL,
+                    fecha_efectiva TEXT NOT NULL,
+                    total_platos INTEGER NOT NULL,
+                    encargado TEXT NOT NULL DEFAULT '',
+                    estado TEXT NOT NULL DEFAULT 'contado'
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE cierre_linea (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cierre_id INTEGER NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    persona_nombre TEXT NOT NULL,
+                    platos INTEGER NOT NULL,
+                    FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
+            db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
+            db.execSQL(
+                """
+                CREATE TABLE cierre_auditoria (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cierre_id INTEGER NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    valor_anterior INTEGER NOT NULL,
+                    autor TEXT NOT NULL,
+                    momento TEXT NOT NULL,
+                    FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX idx_auditoria_cierre ON cierre_auditoria(cierre_id)")
+
+            db.insertOrThrow("persona", null, ContentValues().apply {
+                put("nombre", "Ana")
+                put("rol", "Mesero")
+                put("estado", "Activo")
+                put("alias", "")
+            })
+            val cierreId = db.insertOrThrow("cierre", null, ContentValues().apply {
+                put("fecha_hora_real", "2026-11-22T18:30")
+                put("fecha_efectiva", "2026-11-22")
+                put("total_platos", 9)
+                put("encargado", "")
+                put("estado", "contado")
+            })
+            db.insertOrThrow("cierre_linea", null, ContentValues().apply {
+                put("cierre_id", cierreId)
+                put("persona_id", 1)
+                put("persona_nombre", "Ana")
+                put("platos", 9)
+            })
+            db.version = 12
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `las filas con borrado uno no aparecen en las listas`() {
+        val repo = abrirRepositorio()
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(1L, "Ana", 4)))
+        repo.writableDatabase.execSQL("UPDATE cierre SET borrado = 1")
+
+        assertTrue(repo.cierres().isEmpty())
+    }
+
+    @Test
+    fun `una base nueva siembra el personal con uuid y rev cero`() {
+        val repo = abrirRepositorio()
+
+        val personas = repo.personas()
+        assertTrue(personas.isNotEmpty())
+        assertTrue(personas.all { it.uuid.isNotBlank() })
+        assertTrue(personas.all { it.rev == 0 })
+        assertTrue(personas.all { !it.borrado })
+    }
+
+    @Test
+    fun `la migracion v12 a v13 conserva los datos y agrega las columnas de sincronizacion`() {
+        crearBaseDatosV12()
+
+        val repo = abrirRepositorio()
+
+        assertEquals(13, repo.readableDatabase.version)
+        val cierre = repo.cierres().single()
+        assertEquals(9, cierre.totalPlatos)
+        assertEquals("Ana", cierre.lineas.single().nombre)
+        assertEquals(9, cierre.lineas.single().platos)
+        assertTrue(cierre.uuid.isNotBlank())
+        assertEquals(0, cierre.rev)
+        assertTrue(columnas(repo, "persona").containsAll(setOf("uuid", "rev", "actualizado_en", "borrado")))
+        assertTrue(columnas(repo, "cierre").containsAll(setOf("uuid", "rev", "actualizado_en", "borrado")))
     }
 }

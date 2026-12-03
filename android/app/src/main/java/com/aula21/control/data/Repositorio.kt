@@ -9,9 +9,10 @@ import com.aula21.control.domain.fechaEfectiva
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.UUID
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 12) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 13) {
 
     private val appContext = context.applicationContext
 
@@ -28,10 +29,15 @@ class Repositorio(context: Context) :
                 rol TEXT NOT NULL,
                 estado TEXT NOT NULL,
                 alias TEXT NOT NULL DEFAULT '',
-                es_pseudo INTEGER NOT NULL DEFAULT 0
+                es_pseudo INTEGER NOT NULL DEFAULT 0,
+                uuid TEXT,
+                rev INTEGER NOT NULL DEFAULT 0,
+                actualizado_en TEXT NOT NULL DEFAULT '',
+                borrado INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_persona_uuid ON persona(uuid)")
         crearTablaCierre(db)
         crearTablaCierreLinea(db)
         crearTablaAuditoria(db)
@@ -161,6 +167,40 @@ class Repositorio(context: Context) :
             db.execSQL("DROP TABLE cierre_copia")
             db.execSQL("DROP TABLE linea_copia")
             db.execSQL("DROP TABLE IF EXISTS auditoria_copia")
+        }
+        if (oldVersion < 13) {
+            // La migración v12 reconstruye cierre con crearTablaCierre, que ya trae estas columnas:
+            // el ALTER solo se aplica cuando la tabla aún no las tiene.
+            if ("uuid" !in columnas(db, "persona")) {
+                db.execSQL("ALTER TABLE persona ADD COLUMN uuid TEXT")
+                db.execSQL("ALTER TABLE persona ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE persona ADD COLUMN actualizado_en TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE persona ADD COLUMN borrado INTEGER NOT NULL DEFAULT 0")
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_persona_uuid ON persona(uuid)")
+            if ("uuid" !in columnas(db, "cierre")) {
+                db.execSQL("ALTER TABLE cierre ADD COLUMN uuid TEXT")
+                db.execSQL("ALTER TABLE cierre ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cierre ADD COLUMN actualizado_en TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cierre ADD COLUMN borrado INTEGER NOT NULL DEFAULT 0")
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_cierre_uuid ON cierre(uuid)")
+            asignarUuids(db)
+        }
+    }
+
+    private fun asignarUuids(db: SQLiteDatabase) {
+        for (tabla in listOf("persona", "cierre")) {
+            val ids = mutableListOf<Long>()
+            db.rawQuery("SELECT id FROM $tabla WHERE uuid IS NULL OR uuid = ''", null).use { c ->
+                while (c.moveToNext()) ids += c.getLong(0)
+            }
+            for (id in ids) {
+                db.execSQL(
+                    "UPDATE $tabla SET uuid = ? WHERE id = ?",
+                    arrayOf(UUID.randomUUID().toString(), id.toString()),
+                )
+            }
         }
     }
 
@@ -350,11 +390,16 @@ class Repositorio(context: Context) :
                 fecha_efectiva TEXT NOT NULL,
                 total_platos INTEGER NOT NULL,
                 encargado TEXT NOT NULL DEFAULT '',
-                estado TEXT NOT NULL DEFAULT 'contado'
+                estado TEXT NOT NULL DEFAULT 'contado',
+                uuid TEXT,
+                rev INTEGER NOT NULL DEFAULT 0,
+                actualizado_en TEXT NOT NULL DEFAULT '',
+                borrado INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_cierre_uuid ON cierre(uuid)")
     }
 
     private fun crearTablaCierreLinea(db: SQLiteDatabase) {
@@ -393,7 +438,8 @@ class Repositorio(context: Context) :
     fun personas(): List<Persona> {
         val lista = mutableListOf<Persona>()
         readableDatabase.rawQuery(
-            "SELECT id, nombre, rol, estado, alias, es_pseudo FROM persona ORDER BY rol, nombre COLLATE NOCASE",
+            "SELECT id, nombre, rol, estado, alias, es_pseudo, uuid, rev, actualizado_en, borrado " +
+                "FROM persona WHERE borrado = 0 ORDER BY rol, nombre COLLATE NOCASE",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -404,6 +450,10 @@ class Repositorio(context: Context) :
                     estado = c.getString(3),
                     alias = c.getString(4),
                     esPseudo = c.getInt(5) != 0,
+                    uuid = c.getString(6) ?: "",
+                    rev = c.getInt(7),
+                    actualizadoEn = c.getString(8),
+                    borrado = c.getInt(9) != 0,
                 )
             }
         }
@@ -418,6 +468,7 @@ class Repositorio(context: Context) :
             put("alias", persona.alias.trim())
         }
         return if (persona.id == 0L) {
+            values.put("uuid", UUID.randomUUID().toString())
             writableDatabase.insertOrThrow("persona", null, values)
         } else {
             writableDatabase.update("persona", values, "id = ?", arrayOf(persona.id.toString()))
@@ -448,6 +499,7 @@ class Repositorio(context: Context) :
                 put("estado", estado)
             }
             val idCierre = if (cierreId == null) {
+                valores.put("uuid", UUID.randomUUID().toString())
                 db.insertOrThrow("cierre", null, valores)
             } else {
                 registrarAuditoria(db, cierreId, real)
@@ -624,10 +676,11 @@ class Repositorio(context: Context) :
         readableDatabase.rawQuery(
             """
             SELECT c.id, c.fecha_hora_real, c.fecha_efectiva, c.total_platos,
-                   c.encargado, c.estado,
+                   c.encargado, c.estado, c.uuid, c.rev, c.actualizado_en, c.borrado,
                    l.persona_id, l.persona_nombre, l.platos
             FROM cierre c
             LEFT JOIN cierre_linea l ON l.cierre_id = c.id
+            WHERE c.borrado = 0
             ORDER BY c.fecha_efectiva DESC, c.id DESC, l.id ASC
             """.trimIndent(),
             null,
@@ -640,9 +693,13 @@ class Repositorio(context: Context) :
                     total = c.getInt(3),
                     encargado = c.getString(4),
                     estado = c.getString(5),
-                    personaId = if (c.isNull(6)) null else c.getLong(6),
-                    personaNombre = if (c.isNull(7)) null else c.getString(7),
-                    platos = if (c.isNull(8)) 0 else c.getInt(8),
+                    uuid = c.getString(6) ?: "",
+                    rev = c.getInt(7),
+                    actualizadoEn = c.getString(8),
+                    borrado = c.getInt(9) != 0,
+                    personaId = if (c.isNull(10)) null else c.getLong(10),
+                    personaNombre = if (c.isNull(11)) null else c.getString(11),
+                    platos = if (c.isNull(12)) 0 else c.getInt(12),
                 )
             }
         }
@@ -663,6 +720,10 @@ class Repositorio(context: Context) :
                 },
                 encargado = primera.encargado,
                 estado = primera.estado,
+                uuid = primera.uuid,
+                rev = primera.rev,
+                actualizadoEn = primera.actualizadoEn,
+                borrado = primera.borrado,
             )
         }
     }
@@ -674,6 +735,10 @@ class Repositorio(context: Context) :
         val total: Int,
         val encargado: String,
         val estado: String,
+        val uuid: String,
+        val rev: Int,
+        val actualizadoEn: String,
+        val borrado: Boolean,
         val personaId: Long?,
         val personaNombre: String?,
         val platos: Int,
@@ -715,6 +780,7 @@ class Repositorio(context: Context) :
                         put("estado", ReglasCierre.ESTADO_ACTIVO)
                         put("alias", alias)
                         put("es_pseudo", if (nombre == ReglasCierre.NOMBRE_ADMINISTRACION) 1 else 0)
+                        put("uuid", UUID.randomUUID().toString())
                     },
                 )
             }

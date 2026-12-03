@@ -10,6 +10,10 @@ data class Persona(
     val estado: String,
     val alias: String = "",
     val esPseudo: Boolean = false,
+    val uuid: String = "",
+    val rev: Int = 0,
+    val actualizadoEn: String = "",
+    val borrado: Boolean = false,
 )
 
 data class CierreLinea(
@@ -26,6 +30,10 @@ data class Cierre(
     val lineas: List<CierreLinea>,
     val encargado: String = "",
     val estado: String = "contado",
+    val uuid: String = "",
+    val rev: Int = 0,
+    val actualizadoEn: String = "",
+    val borrado: Boolean = false,
 )
 
 data class AuditoriaCierre(
