@@ -2,6 +2,7 @@ package com.aula21.control.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,15 +102,19 @@ class RepositorioTest {
     }
 
     @Test
-    fun `tras la migracion a v13 el borrado en cascada sigue vivo`() {
+    fun `reiniciar cierres deja lapidas y conserva las lineas`() {
         crearBaseDatosV11()
 
         val repo = abrirRepositorio()
         repo.reiniciarCierres()
 
-        assertEquals(0, filas(repo, "cierre"))
-        assertEquals(0, filas(repo, "cierre_linea"))
-        assertEquals(0, filas(repo, "cierre_auditoria"))
+        assertTrue(repo.cierres().isEmpty())
+        assertEquals(1, filas(repo, "cierre"))
+        assertEquals(2, filas(repo, "cierre_linea"))
+        repo.readableDatabase.rawQuery("SELECT borrado FROM cierre", null).use { c ->
+            c.moveToFirst()
+            assertEquals(1, c.getInt(0))
+        }
     }
 
     @Test
@@ -448,6 +453,71 @@ class RepositorioTest {
         repo.writableDatabase.execSQL("UPDATE cierre SET borrado = 1")
 
         assertTrue(repo.cierres().isEmpty())
+    }
+
+    @Test
+    fun `la migracion deja la base del dueño en la cola para la carga inicial`() {
+        crearBaseDatosV12()
+
+        val repo = abrirRepositorio()
+
+        val cola = repo.cambiosPendientes()
+        assertEquals(2, cola.size)
+        assertEquals(1, cola.count { it.entidad == "persona" })
+        val cierre = JSONObject(cola.first { it.entidad == "cierre" }.payload)
+        assertTrue(cierre.isNull("base_rev"))
+        assertEquals(9, cierre.getJSONObject("datos").getInt("total_platos"))
+        assertEquals(1, cierre.getJSONObject("datos").getJSONArray("lineas").length())
+    }
+
+    @Test
+    fun `guardar una persona encola su cambio`() {
+        val repo = abrirRepositorio()
+        val persona = repo.personas().first { it.nombre == "María" }
+
+        repo.guardarPersona(persona.copy(estado = "Inactivo"))
+
+        val cambio = JSONObject(repo.cambiosPendientes().single().payload)
+        assertEquals("persona", cambio.getString("entidad"))
+        assertEquals("Inactivo", cambio.getJSONObject("datos").getString("estado"))
+        assertEquals(0, cambio.getJSONObject("datos").getInt("es_pseudo"))
+    }
+
+    @Test
+    fun `reiniciar cierres deja lapidas y encola los borrados`() {
+        val repo = abrirRepositorio()
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(1L, "Ana", 4)))
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 4, 18, 30), listOf(CierreLinea(1L, "Ana", 2)))
+
+        repo.reiniciarCierres()
+
+        assertTrue(repo.cierres().isEmpty())
+        assertEquals(2, filas(repo, "cierre"))
+        val cola = repo.cambiosPendientes()
+        assertEquals(2, cola.size)
+        assertTrue(cola.all { it.operacion == "borrado" })
+        assertTrue(cola.all { JSONObject(it.payload).getBoolean("borrado") })
+    }
+
+    @Test
+    fun `guardar un cierre encola el cambio con el payload del servidor`() {
+        val repo = abrirRepositorio()
+        val ana = repo.personas().first { it.nombre == "María" }
+        val cierreId = repo.guardarCierre(
+            LocalDateTime.of(2026, 12, 3, 18, 30),
+            listOf(CierreLinea(ana.id, ana.nombre, 4)),
+        )
+
+        val cola = repo.cambiosPendientes()
+        assertEquals(1, cola.size)
+        val cambio = JSONObject(cola.single().payload)
+        assertEquals("cierre", cambio.getString("entidad"))
+        assertEquals(repo.cierres().first { it.id == cierreId }.uuid, cambio.getString("uuid"))
+        assertTrue(cambio.isNull("base_rev"))
+        assertFalse(cambio.getBoolean("borrado"))
+        val datos = cambio.getJSONObject("datos")
+        assertEquals(4, datos.getInt("total_platos"))
+        assertEquals(ana.uuid, datos.getJSONArray("lineas").getJSONObject(0).getString("persona_uuid"))
     }
 
     @Test

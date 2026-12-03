@@ -2,6 +2,7 @@ package com.aula21.control.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.aula21.control.domain.ReglasCierre
@@ -15,6 +16,9 @@ class Repositorio(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 13) {
 
     private val appContext = context.applicationContext
+
+    private val SELECCION_CAMBIO =
+        "SELECT id, entidad, entidad_uuid, operacion, payload, estado, propuesta_id, intentos, creado_en FROM cola_sync"
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -41,6 +45,7 @@ class Repositorio(context: Context) :
         crearTablaCierre(db)
         crearTablaCierreLinea(db)
         crearTablaAuditoria(db)
+        crearTablaColaSync(db)
         crearTablaCenaSeleccion(db)
         crearTablaTurnoDia(db)
         sembrarPersonal(db)
@@ -185,8 +190,90 @@ class Repositorio(context: Context) :
                 db.execSQL("ALTER TABLE cierre ADD COLUMN borrado INTEGER NOT NULL DEFAULT 0")
             }
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_cierre_uuid ON cierre(uuid)")
+            crearTablaColaSync(db)
             asignarUuids(db)
+            encolarCargaInicial(db)
         }
+    }
+
+    /**
+     * El dueño sube su base una sola vez: cada persona y cada cierre de la base v12
+     * quedan en la cola con su uuid y sin `base_rev` (para el servidor son filas nuevas).
+     */
+    private fun encolarCargaInicial(db: SQLiteDatabase) {
+        db.rawQuery("SELECT id, uuid, nombre, rol, estado, alias, es_pseudo FROM persona", null).use { c ->
+            while (c.moveToNext()) {
+                val uuid = c.getString(1) ?: ""
+                val persona = Persona(
+                    id = c.getLong(0),
+                    nombre = c.getString(2),
+                    rol = c.getString(3),
+                    estado = c.getString(4),
+                    alias = c.getString(5),
+                    esPseudo = c.getInt(6) != 0,
+                    uuid = uuid,
+                )
+                encolarEn(
+                    db, "persona", uuid, "carga_inicial",
+                    Payloads.persona(uuid, null, false, Payloads.datosPersona(persona)), null,
+                )
+            }
+        }
+        db.rawQuery(
+            "SELECT id, uuid, fecha_hora_real, fecha_efectiva, total_platos, encargado, estado FROM cierre WHERE borrado = 0",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val uuid = c.getString(1) ?: ""
+                val lineas = leerLineas(db, id)
+                val cierre = Cierre(
+                    id = id,
+                    fechaHoraReal = LocalDateTime.parse(c.getString(2)),
+                    fechaEfectiva = LocalDate.parse(c.getString(3)),
+                    totalPlatos = c.getInt(4),
+                    lineas = lineas,
+                    encargado = c.getString(5),
+                    estado = c.getString(6),
+                    uuid = uuid,
+                )
+                encolarEn(
+                    db, "cierre", uuid, "carga_inicial",
+                    Payloads.cierre(
+                        uuid, null, false,
+                        Payloads.datosCierre(cierre, lineas) { personaId -> uuidDePersona(db, personaId) },
+                    ), null,
+                )
+            }
+        }
+    }
+
+    private fun leerLineas(db: SQLiteDatabase, cierreId: Long): List<CierreLinea> {
+        val lineas = mutableListOf<CierreLinea>()
+        db.rawQuery(
+            "SELECT persona_id, persona_nombre, platos FROM cierre_linea WHERE cierre_id = ? ORDER BY id",
+            arrayOf(cierreId.toString()),
+        ).use { c -> while (c.moveToNext()) lineas += CierreLinea(c.getLong(0), c.getString(1), c.getInt(2)) }
+        return lineas
+    }
+
+    private fun crearTablaColaSync(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS cola_sync (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entidad TEXT NOT NULL,
+                entidad_uuid TEXT NOT NULL,
+                operacion TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                base_rev INTEGER,
+                estado TEXT NOT NULL DEFAULT 'pendiente',
+                propuesta_id INTEGER,
+                intentos INTEGER NOT NULL DEFAULT 0,
+                creado_en TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun asignarUuids(db: SQLiteDatabase) {
@@ -467,13 +554,55 @@ class Repositorio(context: Context) :
             put("estado", persona.estado)
             put("alias", persona.alias.trim())
         }
-        return if (persona.id == 0L) {
-            values.put("uuid", UUID.randomUUID().toString())
-            writableDatabase.insertOrThrow("persona", null, values)
-        } else {
-            writableDatabase.update("persona", values, "id = ?", arrayOf(persona.id.toString()))
-            persona.id
+        val db = writableDatabase
+        if (persona.id == 0L) {
+            val uuid = UUID.randomUUID().toString()
+            values.put("uuid", uuid)
+            val id = db.insertOrThrow("persona", null, values)
+            encolarCambio(
+                entidad = "persona",
+                entidadUuid = uuid,
+                operacion = "guardar",
+                payload = Payloads.persona(uuid, null, false, Payloads.datosPersona(persona)),
+                baseRev = null,
+            )
+            return id
         }
+        db.update("persona", values, "id = ?", arrayOf(persona.id.toString()))
+        val uuid = uuidDe(db, "persona", persona.id)
+        val rev = revDe(db, "persona", persona.id)
+        encolarCambio(
+            entidad = "persona",
+            entidadUuid = uuid,
+            operacion = "guardar",
+            payload = Payloads.persona(uuid, rev.takeIf { it > 0 }, false, Payloads.datosPersona(persona)),
+            baseRev = rev.takeIf { it > 0 },
+        )
+        return persona.id
+    }
+
+    private fun uuidDe(db: SQLiteDatabase, tabla: String, id: Long): String {
+        db.rawQuery("SELECT uuid FROM $tabla WHERE id = ?", arrayOf(id.toString())).use { c ->
+            c.moveToFirst()
+            return c.getString(0) ?: ""
+        }
+    }
+
+    private fun revDe(db: SQLiteDatabase, tabla: String, id: Long): Int {
+        db.rawQuery("SELECT rev FROM $tabla WHERE id = ?", arrayOf(id.toString())).use { c ->
+            c.moveToFirst()
+            return c.getInt(0)
+        }
+    }
+
+    private fun uuidDePersona(db: SQLiteDatabase, personaId: Long): String? {
+        db.rawQuery("SELECT uuid FROM persona WHERE id = ?", arrayOf(personaId.toString())).use { c ->
+            if (c.moveToFirst()) {
+                val uuid = c.getString(0)
+                if (!uuid.isNullOrBlank()) return uuid
+            }
+        }
+        return null
     }
 
     fun guardarCierre(
@@ -498,10 +627,16 @@ class Repositorio(context: Context) :
                 put("encargado", encargado)
                 put("estado", estado)
             }
+            val uuidCierre: String
+            val revCierre: Int
             val idCierre = if (cierreId == null) {
-                valores.put("uuid", UUID.randomUUID().toString())
+                uuidCierre = UUID.randomUUID().toString()
+                revCierre = 0
+                valores.put("uuid", uuidCierre)
                 db.insertOrThrow("cierre", null, valores)
             } else {
+                uuidCierre = uuidDe(db, "cierre", cierreId)
+                revCierre = revDe(db, "cierre", cierreId)
                 registrarAuditoria(db, cierreId, real)
                 val filas = db.update("cierre", valores, "id = ?", arrayOf(cierreId.toString()))
                 check(filas > 0) { "El cierre $cierreId no existe" }
@@ -520,6 +655,32 @@ class Repositorio(context: Context) :
                     },
                 )
             }
+            encolarCambio(
+                entidad = "cierre",
+                entidadUuid = uuidCierre,
+                operacion = "guardar",
+                payload = Payloads.cierre(
+                    uuid = uuidCierre,
+                    baseRev = revCierre.takeIf { it > 0 },
+                    borrado = false,
+                    datos = Payloads.datosCierre(
+                        cierre = Cierre(
+                            id = idCierre,
+                            fechaHoraReal = real,
+                            fechaEfectiva = LocalDate.parse(fechaEfectivaCierre),
+                            totalPlatos = total,
+                            lineas = validas,
+                            encargado = encargado,
+                            estado = estado,
+                            uuid = uuidCierre,
+                            rev = revCierre,
+                        ),
+                        lineas = validas,
+                        uuidPersona = { personaId -> uuidDePersona(db, personaId) },
+                    ),
+                ),
+                baseRev = revCierre.takeIf { it > 0 },
+            )
             db.setTransactionSuccessful()
             return idCierre
         } finally {
@@ -661,12 +822,168 @@ class Repositorio(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            // ON DELETE CASCADE ya elimina las líneas de cada cierre.
-            db.execSQL("DELETE FROM cierre")
+            // Borrado suave: la fila queda como lápida para que el servidor la sepa.
+            val cierres = mutableListOf<Triple<Long, String, Int>>()
+            db.rawQuery("SELECT id, uuid, rev FROM cierre WHERE borrado = 0", null).use { c ->
+                while (c.moveToNext()) {
+                    cierres += Triple(c.getLong(0), c.getString(1) ?: "", c.getInt(2))
+                }
+            }
+            for ((id, uuid, rev) in cierres) {
+                db.execSQL("UPDATE cierre SET borrado = 1 WHERE id = ?", arrayOf(id.toString()))
+                encolarCambio(
+                    entidad = "cierre",
+                    entidadUuid = uuid,
+                    operacion = "borrado",
+                    payload = Payloads.cierre(uuid, rev.takeIf { it > 0 }, true, null),
+                    baseRev = rev.takeIf { it > 0 },
+                )
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun encolarCambio(
+        entidad: String,
+        entidadUuid: String,
+        operacion: String,
+        payload: String,
+        baseRev: Int?,
+    ): Long {
+        return encolarEn(writableDatabase, entidad, entidadUuid, operacion, payload, baseRev)
+    }
+
+    private fun encolarEn(
+        db: SQLiteDatabase,
+        entidad: String,
+        entidadUuid: String,
+        operacion: String,
+        payload: String,
+        baseRev: Int?,
+    ): Long {
+        val existente = pendienteEn(db, entidad, entidadUuid)
+        if (existente != null) {
+            db.update(
+                "cola_sync",
+                ContentValues().apply {
+                    put("operacion", operacion)
+                    put("payload", payload)
+                    if (baseRev == null) putNull("base_rev") else put("base_rev", baseRev)
+                },
+                "id = ?",
+                arrayOf(existente.id.toString()),
+            )
+            return existente.id
+        }
+        return db.insertOrThrow(
+            "cola_sync",
+            null,
+            ContentValues().apply {
+                put("entidad", entidad)
+                put("entidad_uuid", entidadUuid)
+                put("operacion", operacion)
+                put("payload", payload)
+                if (baseRev == null) putNull("base_rev") else put("base_rev", baseRev)
+                put("estado", "pendiente")
+                put("creado_en", LocalDateTime.now().toString())
+            },
+        )
+    }
+
+    fun cambiosPendientes(): List<CambioEnCola> = cambiosDonde("estado = 'pendiente'")
+
+    fun cambiosBloqueantes(): List<CambioEnCola> = cambiosDonde("estado IN ('pendiente', 'propuesta')")
+
+    fun cambioBloqueanteDe(entidad: String, entidadUuid: String): CambioEnCola? {
+        readableDatabase.rawQuery(
+            "$SELECCION_CAMBIO WHERE entidad = ? AND entidad_uuid = ? AND estado IN ('pendiente', 'propuesta') ORDER BY id LIMIT 1",
+            arrayOf(entidad, entidadUuid),
+        ).use { c -> if (c.moveToFirst()) return leerCambio(c) }
+        return null
+    }
+
+    fun marcarCambioAceptado(id: Long) = actualizarEstado(id, "aceptado")
+
+    fun marcarCambioResuelto(id: Long) = actualizarEstado(id, "resuelta")
+
+    fun marcarCambioPropuesta(id: Long, propuestaId: Long) {
+        writableDatabase.update(
+            "cola_sync",
+            ContentValues().apply {
+                put("estado", "propuesta")
+                put("propuesta_id", propuestaId)
+            },
+            "id = ?",
+            arrayOf(id.toString()),
+        )
+    }
+
+    fun actualizarPayload(id: Long, payload: String, baseRev: Int?) {
+        writableDatabase.update(
+            "cola_sync",
+            ContentValues().apply {
+                put("payload", payload)
+                if (baseRev == null) putNull("base_rev") else put("base_rev", baseRev)
+            },
+            "id = ?",
+            arrayOf(id.toString()),
+        )
+    }
+
+    fun borrarCambio(id: Long) {
+        writableDatabase.delete("cola_sync", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun contarCambiosPendientes(): Int {
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM cola_sync WHERE estado = 'pendiente'",
+            null,
+        ).use { c ->
+            c.moveToFirst()
+            return c.getInt(0)
+        }
+    }
+
+    private fun actualizarEstado(id: Long, estado: String) {
+        writableDatabase.update(
+            "cola_sync",
+            ContentValues().apply { put("estado", estado) },
+            "id = ?",
+            arrayOf(id.toString()),
+        )
+    }
+
+    private fun pendienteEn(db: SQLiteDatabase, entidad: String, entidadUuid: String): CambioEnCola? {
+        db.rawQuery(
+            "$SELECCION_CAMBIO WHERE entidad = ? AND entidad_uuid = ? AND estado = 'pendiente' ORDER BY id LIMIT 1",
+            arrayOf(entidad, entidadUuid),
+        ).use { c -> if (c.moveToFirst()) return leerCambio(c) }
+        return null
+    }
+
+    private fun cambiosDonde(condicion: String): List<CambioEnCola> {
+        val lista = mutableListOf<CambioEnCola>()
+        readableDatabase.rawQuery(
+            "$SELECCION_CAMBIO WHERE $condicion ORDER BY id",
+            null,
+        ).use { c -> while (c.moveToNext()) lista += leerCambio(c) }
+        return lista
+    }
+
+    private fun leerCambio(c: Cursor): CambioEnCola {
+        return CambioEnCola(
+            id = c.getLong(0),
+            entidad = c.getString(1),
+            entidadUuid = c.getString(2),
+            operacion = c.getString(3),
+            payload = c.getString(4),
+            estado = c.getString(5),
+            propuestaId = if (c.isNull(6)) null else c.getLong(6),
+            intentos = c.getInt(7),
+            creadoEn = c.getString(8),
+        )
     }
 
     fun archivoBaseDatos(): File = appContext.getDatabasePath("aula21.db")

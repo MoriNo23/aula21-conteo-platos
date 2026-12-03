@@ -36,6 +36,18 @@ data class Cierre(
     val borrado: Boolean = false,
 )
 
+data class CambioEnCola(
+    val id: Long,
+    val entidad: String,
+    val entidadUuid: String,
+    val operacion: String,
+    val payload: String,
+    val estado: String,
+    val propuestaId: Long?,
+    val intentos: Int,
+    val creadoEn: String,
+)
+
 data class AuditoriaCierre(
     val id: Long,
     val cierreId: Long,
