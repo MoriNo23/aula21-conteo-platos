@@ -1,7 +1,8 @@
 # App Android — Aula21 Cierre
 
 App Android nativa (Kotlin + Jetpack Compose + SQLite) para el cierre diario de
-platos. Offline, sin backend ni cuenta.
+platos. Offline: la app funciona sin internet y, si se configura, sincroniza
+con el servidor de Aula21.
 
 ## Requisitos
 
@@ -36,19 +37,58 @@ aula21.db
   texto WhatsApp). Test en `app/src/test/.../CalculosTest.kt` y oracle en
   `tests/test_app_math.py` (raíz del repo).
 - `data/Repositorio.kt`: esquema y consultas SQLite.
+- `data/Payloads.kt`, `data/SyncCliente.kt`, `data/Sincronizador.kt`: el JSON
+  del cambio, el cliente HTTP y el ciclo pull → push.
 - `MainViewModel.kt`: carga datos y guarda cierres/personal fuera del hilo UI.
 - `ui/`: pantallas Compose y tema.
 
 ## Base de datos
 
+Esquema v13 (las columnas de sincronización se agregaron en v13):
+
 ```text
-persona(id, nombre UNIQUE, rol, estado, alias)
-cierre(id, fecha_hora_real, fecha_efectiva, total_platos)
+persona(id, nombre UNIQUE, rol, estado, alias, es_pseudo,
+        uuid UNIQUE, rev, actualizado_en, borrado)
+cierre(id, fecha_hora_real, fecha_efectiva, total_platos, encargado, estado,
+       uuid UNIQUE, rev, actualizado_en, borrado)
 cierre_linea(id, cierre_id FK, persona_id, persona_nombre, platos)
+cola_sync(id, entidad, entidad_uuid, operacion, payload, base_rev,
+          estado, propuesta_id, intentos, creado_en)
 ```
 
 `persona_nombre` se guarda como foto del momento: si luego renombras o
 desactivas a alguien, el historial no cambia.
+
+`uuid` es el identificador con el que el servidor conoce la fila, `rev` la
+versión que el servidor tiene de ella (el cambio local manda con la `rev` que
+tenía: si el servidor ya tiene otra, hay conflicto) y `borrado` es la lápida:
+nada se borra de verdad, porque el servidor necesita saber qué se borró.
+
+`cola_sync` es la cola de salida: cada cambio local (un cierre guardado, una
+persona editada) queda ahí hasta que el servidor lo acepta. `estado` es
+`pendiente` (espera el push), `propuesta` (el equipo solo propone; espera que
+el dueño la apruebe) o `resuelta`.
+
+## Sincronización
+
+La app puede sincronizar con el servidor de Aula21
+(`https://aula21-sync.aula21.workers.dev`). Todo se configura en
+**Ajustes → Sincronización**:
+
+- **URL del servidor**: la de arriba (o el servidor propio).
+- **Clave**: la clave del equipo o la del dueño. La clave se guarda en las
+  preferencias del teléfono, **nunca** en `aula21.db` (esa base se exporta y se
+  comparte). La clave del dueño no va en el APK del equipo.
+- **Nombre de este dispositivo**: el nombre que aparece en el panel del
+  servidor.
+
+El teléfono funciona sin internet: cada cambio queda en la cola y sale solo
+cuando vuelve la conexión. Con la clave del **equipo**, los cierres no se
+escriben solos: quedan como propuesta y el dueño los aprueba desde el panel
+(`https://aula21-sync.aula21.workers.dev/v1/panel`). Si el servidor ya tiene
+otra versión del mismo cierre, la app muestra el conflicto campo por campo
+("Platos: 25 → 30") y el usuario decide: tomar la del servidor, mantener lo
+suyo o dejarlo para después.
 
 ## Pendiente (v1.1)
 
