@@ -38,6 +38,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.aula21.control.Aula21Container
 import com.aula21.control.CenaViewModel
 import com.aula21.control.MainViewModel
+import com.aula21.control.data.DecisionConflicto
+import com.aula21.control.data.Diffs
 import java.io.File
 
 private enum class Pantalla(val etiqueta: String, val icono: ImageVector) {
@@ -113,6 +115,16 @@ fun Aula21App() {
                 Pantalla.AJUSTES -> AjustesScreen(vm)
             }
         }
+    }
+
+    vm.conflicto?.let { conflicto ->
+        DialogoConflicto(
+            uuid = conflicto.uuid,
+            diff = Diffs.calcular(conflicto.servidor, conflicto.lineas, conflicto.tuyo),
+            onTomarServidor = { vm.resolverConflicto(DecisionConflicto.TOMAR_SERVIDOR) },
+            onMantenerMio = { vm.resolverConflicto(DecisionConflicto.MANTENER_MIO) },
+            onAhoraNo = { vm.cerrarConflicto() },
+        )
     }
 }
 

@@ -11,7 +11,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aula21.control.data.Cierre
 import com.aula21.control.data.CierreLinea
+import com.aula21.control.data.ConflictoPendiente
+import com.aula21.control.data.DecisionConflicto
 import com.aula21.control.data.EstadoSync
+import com.aula21.control.data.FilaCierreRemota
 import com.aula21.control.data.ImportadorBaseDatos
 import com.aula21.control.data.Persona
 import com.aula21.control.data.Repositorio
@@ -25,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
@@ -70,6 +74,7 @@ class MainViewModel(
         private set
     var ultimoErrorSync by mutableStateOf("")
         private set
+    var conflicto by mutableStateOf<ConflictoPendiente?>(null)
 
     val conteos = mutableStateMapOf<Long, String>()
 
@@ -125,6 +130,59 @@ class MainViewModel(
         this.clave = ajustes.clave
         nombreDispositivo = ajustes.nombreDispositivo
         sincronizar()
+    }
+
+    /**
+     * El usuario decide el conflicto: tomar la versión del servidor o dejar lo nuestro
+     * (que se vuelve a mandar con la `base_rev` del servidor).
+     */
+    fun resolverConflicto(decision: DecisionConflicto) {
+        val actual = conflicto ?: return
+        viewModelScope.launch {
+            try {
+                val cambio = withContext(Dispatchers.IO) {
+                    recursos.mutex.withLock {
+                        recursos.repositorio.cambioBloqueanteDe(actual.entidad, actual.uuid)
+                    }
+                }
+                if (cambio == null) {
+                    conflicto = null
+                    return@launch
+                }
+                when (decision) {
+                    DecisionConflicto.TOMAR_SERVIDOR -> {
+                        val servidor = actual.servidor
+                        if (servidor == null) {
+                            mensaje = "No se pudo leer la versión del servidor: el cambio sigue en la cola"
+                            return@launch
+                        }
+                        withContext(Dispatchers.IO) {
+                            recursos.mutex.withLock {
+                                recursos.repositorio.aplicarCierreRemoto(servidor, actual.lineas)
+                                recursos.repositorio.borrarCambio(cambio.id)
+                            }
+                        }
+                    }
+                    DecisionConflicto.MANTENER_MIO -> {
+                        val payload = JSONObject(cambio.payload).put("base_rev", actual.rev).toString()
+                        withContext(Dispatchers.IO) {
+                            recursos.mutex.withLock {
+                                recursos.repositorio.actualizarPayload(cambio.id, payload, actual.rev)
+                            }
+                        }
+                    }
+                }
+                conflicto = null
+                cargarTodo()
+            } catch (e: Exception) {
+                mensaje = "No se pudo resolver el conflicto: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    /** Cierra el diálogo del conflicto sin decidir: el cambio sigue en la cola. */
+    fun cerrarConflicto() {
+        conflicto = null
     }
 
     private fun mensajeDeSync(resultado: ResultadoSync): String? {

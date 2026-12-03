@@ -5,12 +5,17 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
+import com.aula21.control.data.ConflictoPendiente
+import com.aula21.control.data.DecisionConflicto
+import com.aula21.control.data.FilaCierreRemota
+import com.aula21.control.data.FilaLineaRemota
 import com.aula21.control.data.RespuestaPull
 import com.aula21.control.data.RespuestaPush
 import com.aula21.control.data.SyncApi
 import com.aula21.control.data.SyncException
 import com.aula21.control.data.EstadoSync
 import com.aula21.control.domain.LineaConteo
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -141,6 +146,74 @@ class MainViewModelTest {
         assertEquals(1, api.pushes.size)
         assertTrue(api.pushes.first().single().contains("\"entidad\":\"cierre\""))
     }
+
+    @Test
+    fun `tomar el servidor escribe la version del servidor y saca el cambio de la cola`() {
+        val escenario = escenarioConConflicto()
+        val contenedor = escenario.contenedor
+        val vm = escenario.vm
+
+        vm.conflicto = ConflictoPendiente(
+            "cierre", escenario.uuid, 2,
+            FilaCierreRemota(escenario.uuid, "2026-12-03T18:30", "2026-12-03", 25, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false),
+            listOf(FilaLineaRemota(escenario.uuid, escenario.personaUuid, "María", 25, "")),
+            JSONObject().put("total_platos", 30),
+        )
+
+        vm.resolverConflicto(DecisionConflicto.TOMAR_SERVIDOR)
+        esperar { contenedor.repositorio.contarCambiosPendientes() == 0 }
+
+        assertEquals(25, contenedor.repositorio.cierres().single().totalPlatos)
+        assertEquals(2, contenedor.repositorio.cierres().single().rev)
+    }
+
+    @Test
+    fun `mantener lo mio actualiza la base_rev y deja el cambio en la cola`() {
+        val escenario = escenarioConConflicto()
+        val contenedor = escenario.contenedor
+        val vm = escenario.vm
+
+        vm.conflicto = ConflictoPendiente(
+            "cierre", escenario.uuid, 2,
+            FilaCierreRemota(escenario.uuid, "2026-12-03T18:30", "2026-12-03", 25, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false),
+            listOf(FilaLineaRemota(escenario.uuid, escenario.personaUuid, "María", 25, "")),
+            JSONObject().put("total_platos", 30),
+        )
+
+        vm.resolverConflicto(DecisionConflicto.MANTENER_MIO)
+        esperar {
+            val pendiente = contenedor.repositorio.cambiosPendientes().firstOrNull()
+            pendiente != null && JSONObject(pendiente.payload).optInt("base_rev", -1) == 2
+        }
+
+        val pendiente = contenedor.repositorio.cambiosPendientes().single()
+        assertEquals(2, JSONObject(pendiente.payload).getInt("base_rev"))
+        assertEquals(30, contenedor.repositorio.cierres().single().totalPlatos)
+    }
+
+    /** Un cierre local de 30 platos con un cambio en la cola: la fila que el servidor quiere pisar. */
+    private fun escenarioConConflicto(): Escenario {
+        val api = ApiFalso(
+            { RespuestaPull("", 0, emptyList(), emptyList(), emptyList(), emptyList()) },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList()) },
+        )
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+        esperar { !vm.cargando }
+        val persona = vm.personas.first { it.nombre == "María" }
+        vm.guardarCierre(listOf(LineaConteo(personaId = persona.id, nombre = persona.nombre, platos = 30))) { }
+        esperar { contenedor.repositorio.contarCambiosPendientes() == 1 }
+        val uuid = contenedor.repositorio.cierres().single().uuid
+        return Escenario(contenedor, vm, uuid, persona.uuid)
+    }
+
+    private data class Escenario(
+        val contenedor: Aula21Container,
+        val vm: MainViewModel,
+        val uuid: String,
+        val personaUuid: String,
+    )
 
     private fun esperar(condicion: () -> Boolean) {
         val limite = System.nanoTime() + 5_000_000_000L
