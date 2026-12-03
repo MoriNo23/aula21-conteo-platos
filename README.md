@@ -32,6 +32,20 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+Para el APK firmado de release:
+
+```bash
+cd android
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew :app:assembleRelease
+# -> app/build/outputs/apk/release/app-release.apk
+```
+
+La firma usa `android/aula21-release.jks` con las claves de `android/keystore.properties`
+(ambos fuera del repo). **Respaldalos**: si se pierden, Android no acepta más
+actualizaciones de la app, solo una instalación desde cero. Cambiar de firma
+obliga a desinstalar, así que antes hay que exportar la base desde Ajustes e
+importarla después.
+
 ### Exportar e importar la base de datos
 
 Para cambiar la app de firma o restaurar los datos en otro teléfono:

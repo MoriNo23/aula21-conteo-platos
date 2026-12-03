@@ -1,7 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val firmaRelease = Properties().apply {
+    val archivo = rootProject.file("keystore.properties")
+    if (archivo.exists()) archivo.inputStream().use { load(it) }
 }
 
 android {
@@ -12,14 +19,26 @@ android {
         applicationId = "com.aula21.control"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "2.3"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (firmaRelease.isNotEmpty()) {
+                storeFile = rootProject.file(firmaRelease.getProperty("storeFile"))
+                storePassword = firmaRelease.getProperty("storePassword")
+                keyAlias = firmaRelease.getProperty("keyAlias")
+                keyPassword = firmaRelease.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

@@ -11,7 +11,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 10) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 11) {
 
     private val appContext = context.applicationContext
 
@@ -59,7 +59,7 @@ class Repositorio(context: Context) :
         )
         db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
         db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
-        crearTablasSincronizacion(db)
+        crearTablaAuditoria(db)
         crearTablaCenaSeleccion(db)
         crearTablaTurnoDia(db)
         sembrarPersonal(db)
@@ -72,7 +72,7 @@ class Repositorio(context: Context) :
             db.execSQL("ALTER TABLE cierre ADD COLUMN encargado TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE cierre ADD COLUMN estado TEXT NOT NULL DEFAULT 'contado'")
             db.execSQL("ALTER TABLE cierre ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 1")
-            crearTablasSincronizacion(db)
+            crearTablaAuditoria(db)
         }
         if (oldVersion < 3) crearTablaCenaSeleccion(db)
         if (oldVersion < 4) crearTablaTurnoDia(db)
@@ -152,6 +152,10 @@ class Repositorio(context: Context) :
                 "UPDATE persona SET es_pseudo = 1 WHERE nombre = ?",
                 arrayOf(ReglasCierre.NOMBRE_ADMINISTRACION),
             )
+        }
+        if (oldVersion < 11) {
+            // Resto de la sincronización con Firebase, retirada: la tabla quedó vacía.
+            db.execSQL("DROP TABLE IF EXISTS operacion_sincronizacion")
         }
     }
 
@@ -325,7 +329,7 @@ class Repositorio(context: Context) :
         )
     }
 
-    private fun crearTablasSincronizacion(db: SQLiteDatabase) {
+    private fun crearTablaAuditoria(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE cierre_auditoria (
@@ -340,21 +344,6 @@ class Repositorio(context: Context) :
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX idx_auditoria_cierre ON cierre_auditoria(cierre_id)")
-        db.execSQL(
-            """
-            CREATE TABLE operacion_sincronizacion (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tipo TEXT NOT NULL CHECK (tipo IN ('GUARDAR', 'CORREGIR')),
-                cierre_id INTEGER NOT NULL,
-                creada_en TEXT NOT NULL,
-                estado TEXT NOT NULL DEFAULT 'PENDIENTE'
-                    CHECK (estado IN ('PENDIENTE', 'ENVIADA')),
-                FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
-            )
-            """.trimIndent(),
-        )
-        db.execSQL("CREATE INDEX idx_operacion_cierre ON operacion_sincronizacion(cierre_id)")
-        db.execSQL("CREATE INDEX idx_operacion_estado ON operacion_sincronizacion(estado)")
     }
 
     fun personas(): List<Persona> {

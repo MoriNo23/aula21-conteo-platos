@@ -35,13 +35,13 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v10 conserva cierres y lineas`() {
+    fun `la migracion v1 a v11 conserva cierres y lineas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
-        assertEquals(10, repo.readableDatabase.version)
+        assertEquals(11, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
@@ -53,7 +53,7 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v10 agrega es_pseudo y conserva las tablas viejas`() {
+    fun `la migracion v1 a v11 agrega es_pseudo y retira la tabla de sincronizacion`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
@@ -61,7 +61,7 @@ class RepositorioTest {
         assertTrue(columnas(repo, "persona").contains("es_pseudo"))
         assertTrue(columnas(repo, "cierre").containsAll(setOf("encargado", "estado", "sincronizado")))
         assertTrue(columnas(repo, "cierre_auditoria").containsAll(setOf("autor", "momento", "valor_anterior")))
-        assertTrue(columnas(repo, "operacion_sincronizacion").containsAll(setOf("tipo", "estado", "cierre_id")))
+        assertFalse(contieneTabla(repo, "operacion_sincronizacion"))
     }
 
     @Test
@@ -78,7 +78,14 @@ class RepositorioTest {
     }
 
     @Test
-    fun `guardar cierre no escribe en la cola de sincronizacion`() {
+    fun `una base nueva no crea la tabla de sincronizacion`() {
+        val repo = abrirRepositorio()
+
+        assertFalse(contieneTabla(repo, "operacion_sincronizacion"))
+    }
+
+    @Test
+    fun `guardar cierre deja sincronizado en cero`() {
         val repo = abrirRepositorio()
 
         repo.guardarCierre(
@@ -86,13 +93,6 @@ class RepositorioTest {
             listOf(CierreLinea(7, "Ana", 9)),
         )
 
-        repo.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM operacion_sincronizacion",
-            null,
-        ).use { c ->
-            c.moveToFirst()
-            assertEquals(0, c.getInt(0))
-        }
         repo.readableDatabase.rawQuery(
             "SELECT sincronizado FROM cierre",
             null,
@@ -170,6 +170,13 @@ class RepositorioTest {
                 while (c.moveToNext()) add(c.getString(indice))
             }
         }
+    }
+
+    private fun contieneTabla(repo: Repositorio, tabla: String): Boolean {
+        return repo.readableDatabase.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(tabla),
+        ).use { it.moveToFirst() }
     }
 
     private fun crearBaseDatosV1() {

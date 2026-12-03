@@ -14,3 +14,4 @@ android/.kotlin/
 .worktrees/
 
 google-services.json
+android/keystore.properties
