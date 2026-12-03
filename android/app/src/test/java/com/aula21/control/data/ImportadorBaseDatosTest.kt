@@ -46,7 +46,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         val cierre = repositorio.cierres().single()
         assertEquals(9, cierre.totalPlatos)
@@ -62,7 +62,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(contieneTabla(repositorio, "cierre_auditoria"))
@@ -151,7 +151,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertEquals("Ana importada", repositorio.personas().single().nombre)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertTrue(columnas(repositorio, "persona").contains("es_pseudo"))
@@ -164,9 +164,21 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         assertFalse(contieneTabla(repositorio, "operacion_sincronizacion"))
+    }
+
+    @Test
+    fun `importa un respaldo v11 y lo migra a v12 sin la columna muerta`() {
+        crearDatosActuales()
+        val origen = crearRespaldo(version = 11)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(12, repositorio.readableDatabase.version)
+        assertEquals(9, repositorio.cierres().single().totalPlatos)
+        assertFalse(columnas(repositorio, "cierre").contains("sincronizado"))
     }
 
     @Test
@@ -185,7 +197,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 12)
+        val futuro = crearRespaldo(version = 13)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -206,7 +218,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertTrue(contieneTabla(repositorio, "turno_dia"))
         assertEquals(9, repositorio.cierres().single().totalPlatos)
     }
@@ -218,7 +230,7 @@ class ImportadorBaseDatosTest {
 
         repositorio = importador.importar(origen, repositorio)
 
-        assertEquals(11, repositorio.readableDatabase.version)
+        assertEquals(12, repositorio.readableDatabase.version)
         assertEquals(9, repositorio.cierres().single().totalPlatos)
         val yovanka = repositorio.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka !in repositorio.turnoSemana()[1].orEmpty())

@@ -72,7 +72,7 @@ class CenaSeleccionTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(11,repo.readableDatabase.version)
+        assertEquals(12,repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -151,7 +151,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(11,migrado.readableDatabase.version)
+        assertEquals(12,migrado.readableDatabase.version)
         assertEquals(1, migrado.cierres().size)
         val yovanka = migrado.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka !in migrado.turnoSemana()[1].orEmpty())
@@ -205,7 +205,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(11,migrado.readableDatabase.version)
+        assertEquals(12,migrado.readableDatabase.version)
         val ali = migrado.personas().first { it.nombre == "Ali" }.id
         assertTrue(migrado.cenaSeleccion(dia).single { it.personaId == ali }.incluida)
     }
@@ -237,7 +237,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(11,migrado.readableDatabase.version)
+        assertEquals(12,migrado.readableDatabase.version)
         val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
         assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == sergio }.incluida)
     }
@@ -254,7 +254,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(11,migrado.readableDatabase.version)
+        assertEquals(12,migrado.readableDatabase.version)
         assertEquals(2, migrado.turnoSemana()[7]!!.size)
         val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
         assertTrue(sergio in migrado.turnoSemana()[7]!!)

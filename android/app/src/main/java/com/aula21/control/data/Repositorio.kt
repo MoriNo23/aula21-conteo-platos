@@ -11,7 +11,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 11) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 12) {
 
     private val appContext = context.applicationContext
 
@@ -32,33 +32,8 @@ class Repositorio(context: Context) :
             )
             """.trimIndent(),
         )
-        db.execSQL(
-            """
-            CREATE TABLE cierre (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                fecha_hora_real TEXT NOT NULL,
-                fecha_efectiva TEXT NOT NULL,
-                total_platos INTEGER NOT NULL,
-                encargado TEXT NOT NULL DEFAULT '',
-                estado TEXT NOT NULL DEFAULT 'contado',
-                sincronizado INTEGER NOT NULL DEFAULT 0
-            )
-            """.trimIndent(),
-        )
-        db.execSQL(
-            """
-            CREATE TABLE cierre_linea (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                cierre_id INTEGER NOT NULL,
-                persona_id INTEGER NOT NULL,
-                persona_nombre TEXT NOT NULL,
-                platos INTEGER NOT NULL,
-                FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
-            )
-            """.trimIndent(),
-        )
-        db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
-        db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
+        crearTablaCierre(db)
+        crearTablaCierreLinea(db)
         crearTablaAuditoria(db)
         crearTablaCenaSeleccion(db)
         crearTablaTurnoDia(db)
@@ -157,6 +132,43 @@ class Repositorio(context: Context) :
             // Resto de la sincronización con Firebase, retirada: la tabla quedó vacía.
             db.execSQL("DROP TABLE IF EXISTS operacion_sincronizacion")
         }
+        if (oldVersion < 12) {
+            // minSdk 26 no tiene DROP COLUMN: se reconstruye cierre y sus hijas sin la columna muerta.
+            val conAuditoria = existeTabla(db, "cierre_auditoria")
+            db.execSQL("CREATE TABLE cierre_copia AS SELECT * FROM cierre")
+            db.execSQL("CREATE TABLE linea_copia AS SELECT * FROM cierre_linea")
+            if (conAuditoria) db.execSQL("CREATE TABLE auditoria_copia AS SELECT * FROM cierre_auditoria")
+            db.execSQL("DROP TABLE cierre_linea")
+            db.execSQL("DROP TABLE IF EXISTS cierre_auditoria")
+            db.execSQL("DROP TABLE cierre")
+            crearTablaCierre(db)
+            crearTablaCierreLinea(db)
+            crearTablaAuditoria(db)
+            db.execSQL(
+                "INSERT INTO cierre (id, fecha_hora_real, fecha_efectiva, total_platos, encargado, estado) " +
+                    "SELECT id, fecha_hora_real, fecha_efectiva, total_platos, encargado, estado FROM cierre_copia",
+            )
+            db.execSQL(
+                "INSERT INTO cierre_linea (id, cierre_id, persona_id, persona_nombre, platos) " +
+                    "SELECT id, cierre_id, persona_id, persona_nombre, platos FROM linea_copia",
+            )
+            if (conAuditoria) {
+                db.execSQL(
+                    "INSERT INTO cierre_auditoria (id, cierre_id, persona_id, valor_anterior, autor, momento) " +
+                        "SELECT id, cierre_id, persona_id, valor_anterior, autor, momento FROM auditoria_copia",
+                )
+            }
+            db.execSQL("DROP TABLE cierre_copia")
+            db.execSQL("DROP TABLE linea_copia")
+            db.execSQL("DROP TABLE IF EXISTS auditoria_copia")
+        }
+    }
+
+    private fun existeTabla(db: SQLiteDatabase, tabla: String): Boolean {
+        return db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(tabla),
+        ).use { it.moveToFirst() }
     }
 
     private fun columnas(db: SQLiteDatabase, tabla: String): Set<String> {
@@ -327,6 +339,38 @@ class Repositorio(context: Context) :
             )
             """.trimIndent(),
         )
+    }
+
+    private fun crearTablaCierre(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE cierre (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha_hora_real TEXT NOT NULL,
+                fecha_efectiva TEXT NOT NULL,
+                total_platos INTEGER NOT NULL,
+                encargado TEXT NOT NULL DEFAULT '',
+                estado TEXT NOT NULL DEFAULT 'contado'
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
+    }
+
+    private fun crearTablaCierreLinea(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE cierre_linea (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cierre_id INTEGER NOT NULL,
+                persona_id INTEGER NOT NULL,
+                persona_nombre TEXT NOT NULL,
+                platos INTEGER NOT NULL,
+                FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
     }
 
     private fun crearTablaAuditoria(db: SQLiteDatabase) {

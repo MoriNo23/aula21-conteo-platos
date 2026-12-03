@@ -35,13 +35,13 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v11 conserva cierres y lineas`() {
+    fun `la migracion v1 a v12 conserva cierres y lineas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
-        assertEquals(11, repo.readableDatabase.version)
+        assertEquals(12, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
@@ -53,13 +53,13 @@ class RepositorioTest {
     }
 
     @Test
-    fun `la migracion v1 a v11 agrega es_pseudo y retira la tabla de sincronizacion`() {
+    fun `la migracion v1 a v12 agrega es_pseudo y retira la tabla de sincronizacion`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
 
         assertTrue(columnas(repo, "persona").contains("es_pseudo"))
-        assertTrue(columnas(repo, "cierre").containsAll(setOf("encargado", "estado", "sincronizado")))
+        assertTrue(columnas(repo, "cierre").containsAll(setOf("encargado", "estado")))
         assertTrue(columnas(repo, "cierre_auditoria").containsAll(setOf("autor", "momento", "valor_anterior")))
         assertFalse(contieneTabla(repo, "operacion_sincronizacion"))
     }
@@ -85,21 +85,31 @@ class RepositorioTest {
     }
 
     @Test
-    fun `guardar cierre deja sincronizado en cero`() {
+    fun `la migracion v11 a v12 retira la columna muerta y conserva cierres lineas y auditoria`() {
+        crearBaseDatosV11()
+
         val repo = abrirRepositorio()
 
-        repo.guardarCierre(
-            LocalDateTime.of(2026, 11, 22, 18, 30),
-            listOf(CierreLinea(7, "Ana", 9)),
-        )
+        assertEquals(12, repo.readableDatabase.version)
+        assertFalse(columnas(repo, "cierre").contains("sincronizado"))
+        assertEquals(2, filas(repo, "cierre_linea"))
+        assertEquals(1, filas(repo, "cierre_auditoria"))
+        val cierre = repo.cierres().single()
+        assertEquals(9, cierre.totalPlatos)
+        assertEquals(listOf(4, 5), cierre.lineas.map { it.platos })
+        assertEquals(3, repo.auditoriaCierre(cierre.id).single().valorAnterior)
+    }
 
-        repo.readableDatabase.rawQuery(
-            "SELECT sincronizado FROM cierre",
-            null,
-        ).use { c ->
-            c.moveToFirst()
-            assertEquals(0, c.getInt(0))
-        }
+    @Test
+    fun `tras la migracion a v12 el borrado en cascada sigue vivo`() {
+        crearBaseDatosV11()
+
+        val repo = abrirRepositorio()
+        repo.reiniciarCierres()
+
+        assertEquals(0, filas(repo, "cierre"))
+        assertEquals(0, filas(repo, "cierre_linea"))
+        assertEquals(0, filas(repo, "cierre_auditoria"))
     }
 
     @Test
@@ -177,6 +187,117 @@ class RepositorioTest {
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
             arrayOf(tabla),
         ).use { it.moveToFirst() }
+    }
+
+    private fun filas(repo: Repositorio, tabla: String): Int {
+        return repo.readableDatabase.rawQuery("SELECT COUNT(*) FROM $tabla", null).use { c ->
+            c.moveToFirst()
+            c.getInt(0)
+        }
+    }
+
+    private fun crearBaseDatosV11() {
+        val archivo = context.getDatabasePath("aula21.db")
+        archivo.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(archivo, null)
+        try {
+            db.execSQL(
+                """
+                CREATE TABLE persona (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nombre TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    rol TEXT NOT NULL,
+                    estado TEXT NOT NULL,
+                    alias TEXT NOT NULL DEFAULT '',
+                    es_pseudo INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE cierre (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fecha_hora_real TEXT NOT NULL,
+                    fecha_efectiva TEXT NOT NULL,
+                    total_platos INTEGER NOT NULL,
+                    encargado TEXT NOT NULL DEFAULT '',
+                    estado TEXT NOT NULL DEFAULT 'contado',
+                    sincronizado INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE cierre_linea (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cierre_id INTEGER NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    persona_nombre TEXT NOT NULL,
+                    platos INTEGER NOT NULL,
+                    FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX idx_cierre_fecha ON cierre(fecha_efectiva)")
+            db.execSQL("CREATE INDEX idx_linea_cierre ON cierre_linea(cierre_id)")
+            db.execSQL(
+                """
+                CREATE TABLE cierre_auditoria (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cierre_id INTEGER NOT NULL,
+                    persona_id INTEGER NOT NULL,
+                    valor_anterior INTEGER NOT NULL,
+                    autor TEXT NOT NULL,
+                    momento TEXT NOT NULL,
+                    FOREIGN KEY (cierre_id) REFERENCES cierre(id) ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX idx_auditoria_cierre ON cierre_auditoria(cierre_id)")
+
+            db.insertOrThrow("persona", null, ContentValues().apply {
+                put("nombre", "Ana")
+                put("rol", "Mesero")
+                put("estado", "Activo")
+                put("alias", "")
+            })
+            db.insertOrThrow("persona", null, ContentValues().apply {
+                put("nombre", "Beto")
+                put("rol", "Mesero")
+                put("estado", "Activo")
+                put("alias", "")
+            })
+            val cierreId = db.insertOrThrow("cierre", null, ContentValues().apply {
+                put("fecha_hora_real", "2026-11-22T18:30")
+                put("fecha_efectiva", "2026-11-22")
+                put("total_platos", 9)
+                put("encargado", "")
+                put("estado", "contado")
+                put("sincronizado", 1)
+            })
+            db.insertOrThrow("cierre_linea", null, ContentValues().apply {
+                put("cierre_id", cierreId)
+                put("persona_id", 1)
+                put("persona_nombre", "Ana")
+                put("platos", 4)
+            })
+            db.insertOrThrow("cierre_linea", null, ContentValues().apply {
+                put("cierre_id", cierreId)
+                put("persona_id", 2)
+                put("persona_nombre", "Beto")
+                put("platos", 5)
+            })
+            db.insertOrThrow("cierre_auditoria", null, ContentValues().apply {
+                put("cierre_id", cierreId)
+                put("persona_id", 1)
+                put("valor_anterior", 3)
+                put("autor", "manual")
+                put("momento", "2026-11-22T18:40")
+            })
+            db.version = 11
+        } finally {
+            db.close()
+        }
     }
 
     private fun crearBaseDatosV1() {
