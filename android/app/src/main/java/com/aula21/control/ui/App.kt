@@ -69,6 +69,10 @@ fun Aula21App() {
         if (pantalla == Pantalla.CIERRE) vm.refrescarAhora()
     }
 
+    LaunchedEffect(Unit) {
+        vm.sincronizar()
+    }
+
     LaunchedEffect(vm.mensaje) {
         vm.mensaje?.let { texto ->
             snackbar.showSnackbar(texto)

@@ -131,8 +131,13 @@ class Sincronizador(
                 }
             }
 
+            // Si una ronda no avanza (el servidor no aceptó nada), se corta: no se entra en bucle.
+            val avanzo = respuestas.any {
+                it.aceptados.isNotEmpty() || it.propuestas.isNotEmpty() || it.rechazos.isNotEmpty()
+            }
+
             // Con conflictos o rechazos no se sigue: el usuario tiene que resolver.
-            seguir = conflictos.isEmpty() && rechazos.isEmpty() &&
+            seguir = avanzo && conflictos.isEmpty() && rechazos.isEmpty() &&
                 mutex.withLock { repositorio.contarCambiosPendientes() > 0 }
         }
 

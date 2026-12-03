@@ -40,8 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
+import com.aula21.control.data.EstadoSync
 import com.aula21.control.data.Persona
 import com.aula21.control.domain.ReglasCierre
 
@@ -54,6 +56,9 @@ fun AjustesScreen(vm: MainViewModel) {
     var personaEditada by remember { mutableStateOf<Persona?>(null) }
     var confirmarReinicio by remember { mutableStateOf(false) }
     var diaExpandido by rememberSaveable { mutableStateOf<Int?>(null) }
+    var url by remember { mutableStateOf(vm.urlServidor) }
+    var clave by remember { mutableStateOf(vm.clave) }
+    var nombre by remember { mutableStateOf(vm.nombreDispositivo) }
     LaunchedEffect(Unit) { vm.cargarTurnoSemana() }
     val selectorImportacion = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -150,6 +155,57 @@ fun AjustesScreen(vm: MainViewModel) {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Sincronización",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("URL del servidor") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = clave,
+                        onValueChange = { clave = it },
+                        label = { Text("Clave") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = nombre,
+                        onValueChange = { nombre = it },
+                        label = { Text("Nombre de este dispositivo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { vm.guardarConfiguracionSync(url, clave, nombre) },
+                        enabled = !vm.sincronizando && vm.estadoSync != EstadoSync.SIN_CONEXION,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (vm.sincronizando) "Sincronizando…" else "Sincronizar ahora")
+                    }
+                    Text(
+                        lineaDeEstado(vm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -300,6 +356,23 @@ fun AjustesScreen(vm: MainViewModel) {
             },
         )
     }
+}
+
+/** La línea de estado de la sincronización: último sync, cola y último error. */
+private fun lineaDeEstado(vm: MainViewModel): String {
+    val partes = mutableListOf<String>()
+    vm.ultimoSync?.takeIf { it.isNotBlank() }?.let {
+        partes += "Último sync: ${it.replace('T', ' ').take(16)}"
+    }
+    if (vm.pendientesSync > 0) partes += "${vm.pendientesSync} cambios en cola"
+    when (vm.estadoSync) {
+        EstadoSync.SIN_CONFIGURAR -> partes += "Falta configurar el servidor"
+        EstadoSync.SIN_CONEXION -> partes += "Sin conexión: ${vm.ultimoErrorSync}"
+        EstadoSync.ERROR -> partes += "El servidor rechazó: ${vm.ultimoErrorSync}"
+        EstadoSync.CONFLICTO -> partes += "Hay conflictos por resolver"
+        else -> {}
+    }
+    return partes.joinToString(" · ")
 }
 
 @Composable

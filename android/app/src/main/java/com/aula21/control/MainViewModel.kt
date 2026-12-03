@@ -11,9 +11,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aula21.control.data.Cierre
 import com.aula21.control.data.CierreLinea
+import com.aula21.control.data.EstadoSync
 import com.aula21.control.data.ImportadorBaseDatos
 import com.aula21.control.data.Persona
 import com.aula21.control.data.Repositorio
+import com.aula21.control.data.ResultadoSync
 import com.aula21.control.domain.LineaConteo
 import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
@@ -52,10 +54,29 @@ class MainViewModel(
         private set
     var turnoPorDia by mutableStateOf<Map<Int, Set<Long>>>(emptyMap())
         private set
+    var estadoSync by mutableStateOf(EstadoSync.NADA)
+        private set
+    var pendientesSync by mutableStateOf(0)
+        private set
+    var ultimoSync by mutableStateOf<String?>(null)
+        private set
+    var sincronizando by mutableStateOf(false)
+        private set
+    var urlServidor by mutableStateOf("")
+        private set
+    var clave by mutableStateOf("")
+        private set
+    var nombreDispositivo by mutableStateOf("")
+        private set
+    var ultimoErrorSync by mutableStateOf("")
+        private set
 
     val conteos = mutableStateMapOf<Long, String>()
 
     init {
+        urlServidor = recursos.ajustesSync.urlServidor
+        clave = recursos.ajustesSync.clave
+        nombreDispositivo = recursos.ajustesSync.nombreDispositivo
         recargar()
     }
 
@@ -66,6 +87,52 @@ class MainViewModel(
     fun recargar() {
         viewModelScope.launch {
             cargarTodo()
+        }
+    }
+
+    fun sincronizar() {
+        if (sincronizando) return
+        sincronizando = true
+        viewModelScope.launch {
+            try {
+                val resultado = recursos.sincronizador().sincronizar()
+                estadoSync = resultado.estado
+                ultimoSync = recursos.ajustesSync.ultimoSyncEn
+                pendientesSync = withContext(Dispatchers.IO) {
+                    recursos.mutex.withLock { recursos.repositorio.contarCambiosPendientes() }
+                }
+                mensaje = mensajeDeSync(resultado)
+                ultimoErrorSync = when (resultado.estado) {
+                    EstadoSync.SIN_CONEXION -> resultado.mensaje
+                    EstadoSync.ERROR -> resultado.rechazos.firstOrNull()?.motivo ?: resultado.mensaje
+                    else -> ""
+                }
+            } catch (e: Exception) {
+                estadoSync = EstadoSync.ERROR
+                mensaje = "No se pudo sincronizar: ${e.message ?: "error desconocido"}"
+            } finally {
+                sincronizando = false
+            }
+        }
+    }
+
+    fun guardarConfiguracionSync(url: String, clave: String, nombre: String) {
+        val ajustes = recursos.ajustesSync
+        ajustes.urlServidor = url
+        ajustes.clave = clave
+        ajustes.nombreDispositivo = nombre
+        urlServidor = ajustes.urlServidor
+        this.clave = ajustes.clave
+        nombreDispositivo = ajustes.nombreDispositivo
+        sincronizar()
+    }
+
+    private fun mensajeDeSync(resultado: ResultadoSync): String? {
+        return when (resultado.estado) {
+            EstadoSync.SIN_CONFIGURAR, EstadoSync.NADA -> mensaje
+            EstadoSync.SIN_CONEXION -> "Sin conexión: ${resultado.mensaje}"
+            EstadoSync.ERROR -> "El servidor rechazó: ${resultado.mensaje}"
+            else -> resultado.mensaje
         }
     }
 
@@ -97,6 +164,7 @@ class MainViewModel(
                 conteos.clear()
                 mensaje = "Cierre guardado localmente"
                 alGuardar(textoCierre(fechaEfectiva(real), lineas))
+                sincronizar()
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
             }
@@ -124,6 +192,7 @@ class MainViewModel(
                 cargarTodo()
                 mensaje = "Cierre guardado localmente"
                 alCompartir?.invoke(textoCierre(fecha, lineas))
+                sincronizar()
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar: ${e.message ?: "error desconocido"}"
             }
@@ -147,6 +216,7 @@ class MainViewModel(
                 }
                 cargarTodo()
                 mensaje = "Cierre corregido"
+                sincronizar()
             } catch (e: Exception) {
                 mensaje = "No se pudo corregir: ${e.message ?: "error desconocido"}"
             }

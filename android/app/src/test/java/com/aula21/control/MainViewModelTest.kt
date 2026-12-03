@@ -1,9 +1,16 @@
 package com.aula21.control
 
 import android.content.ContentValues
+import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Looper
+import com.aula21.control.data.RespuestaPull
+import com.aula21.control.data.RespuestaPush
+import com.aula21.control.data.SyncApi
+import com.aula21.control.data.SyncException
+import com.aula21.control.data.EstadoSync
+import com.aula21.control.domain.LineaConteo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,9 +30,27 @@ class MainViewModelTest {
 
     private val context = RuntimeEnvironment.getApplication()
 
+    private class ApiFalso(
+        var respuestaPull: () -> RespuestaPull,
+        var respuestaPush: (List<String>) -> RespuestaPush,
+    ) : SyncApi {
+        var llamadasPull = 0
+        var pushes: List<List<String>> = emptyList()
+        override suspend fun pull(desde: Long): RespuestaPull {
+            llamadasPull++
+            return respuestaPull()
+        }
+
+        override suspend fun push(cambios: List<String>): RespuestaPush {
+            pushes = pushes + listOf(cambios)
+            return respuestaPush(cambios)
+        }
+    }
+
     @Before
     fun setUp() {
         context.deleteDatabase("aula21.db")
+        context.getSharedPreferences("aula21_sync", Context.MODE_PRIVATE).edit().clear().commit()
         File(context.getDatabasePath("aula21.db").parentFile, "aula21.db.bak").delete()
         File(context.getDatabasePath("aula21.db").parentFile, "aula21.db.old").delete()
         File(context.getDatabasePath("aula21.db").parentFile, "aula21.db.tmp").delete()
@@ -79,6 +104,42 @@ class MainViewModelTest {
         val vm2 = MainViewModel(context)
         vm2.cargarTurnoSemana()
         esperar { id in vm2.turnoPorDia[1].orEmpty() }
+    }
+
+    @Test
+    fun `el estado de sync pasa por SIN_CONEXION cuando el servidor no responde`() {
+        val api = object : SyncApi {
+            override suspend fun pull(desde: Long): RespuestaPull = throw SyncException("no hay conexión con el servidor")
+            override suspend fun push(cambios: List<String>): RespuestaPush = RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+
+        vm.sincronizar()
+        esperar { vm.estadoSync == EstadoSync.SIN_CONEXION }
+
+        assertEquals(EstadoSync.SIN_CONEXION, vm.estadoSync)
+    }
+
+    @Test
+    fun `guardar un cierre encola el cambio y dispara el sync`() {
+        val api = ApiFalso(
+            { RespuestaPull("", 0, emptyList(), emptyList(), emptyList(), emptyList()) },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList()) },
+        )
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+        esperar { !vm.cargando }
+        val persona = vm.personas.first { it.nombre == "María" }
+
+        vm.guardarCierre(listOf(LineaConteo(personaId = persona.id, nombre = persona.nombre, platos = 4))) { }
+        esperar { api.llamadasPull == 1 }
+
+        assertEquals(1, api.llamadasPull)
+        assertEquals(1, api.pushes.size)
+        assertTrue(api.pushes.first().single().contains("\"entidad\":\"cierre\""))
     }
 
     private fun esperar(condicion: () -> Boolean) {
