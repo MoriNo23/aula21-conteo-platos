@@ -75,4 +75,5 @@ data class RespuestaPush(
     val propuestas: List<PropuestaCreada>,
 )
 
-class SyncException(message: String) : Exception(message)
+/** `codigo` es el código HTTP del servidor, cuando la respuesta llegó y fue un error. */
+class SyncException(message: String, val codigo: Int? = null) : Exception(message)

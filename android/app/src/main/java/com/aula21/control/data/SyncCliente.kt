@@ -48,9 +48,9 @@ class SyncCliente(
     private fun errorDe(respuesta: RespuestaHttp): SyncException {
         val mensaje = leerError(respuesta.cuerpo)
         return when (respuesta.codigo) {
-            401 -> SyncException(mensaje ?: "clave invalida")
-            400 -> SyncException(mensaje ?: "el servidor rechazó el envío")
-            else -> SyncException(mensaje ?: "el servidor respondió ${respuesta.codigo}")
+            401 -> SyncException(mensaje ?: "clave invalida", respuesta.codigo)
+            400 -> SyncException(mensaje ?: "el servidor rechazó el envío", respuesta.codigo)
+            else -> SyncException(mensaje ?: "el servidor respondió ${respuesta.codigo}", respuesta.codigo)
         }
     }
 

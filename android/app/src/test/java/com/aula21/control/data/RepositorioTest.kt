@@ -497,7 +497,7 @@ class RepositorioTest {
         repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(ana.id, "María", 4), CierreLinea(ana.id, "Otro", 2)))
         val cierreLocal = repo.cierres().single()
         // El cambio local ya se sincronizó: no bloquea al pull.
-        repo.marcarCambioAceptado(repo.cambiosPendientes().single().id)
+        repo.borrarCambio(repo.cambiosPendientes().single().id)
 
         repo.aplicarPull(
             personas = emptyList(),
@@ -520,7 +520,7 @@ class RepositorioTest {
         val ana = repo.personas().first { it.nombre == "María" }
         repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(ana.id, "María", 4)))
         val uuid = repo.cierres().single().uuid
-        repo.marcarCambioAceptado(repo.cambiosPendientes().single().id)
+        repo.borrarCambio(repo.cambiosPendientes().single().id)
 
         repo.aplicarPull(
             personas = emptyList(),

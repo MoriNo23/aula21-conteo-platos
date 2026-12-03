@@ -1056,10 +1056,6 @@ class Repositorio(context: Context) :
         return null
     }
 
-    fun marcarCambioAceptado(id: Long) = actualizarEstado(id, "aceptado")
-
-    fun marcarCambioResuelto(id: Long) = actualizarEstado(id, "resuelta")
-
     fun marcarCambioPropuesta(id: Long, propuestaId: Long) {
         writableDatabase.update(
             "cola_sync",
@@ -1096,15 +1092,6 @@ class Repositorio(context: Context) :
             c.moveToFirst()
             return c.getInt(0)
         }
-    }
-
-    private fun actualizarEstado(id: Long, estado: String) {
-        writableDatabase.update(
-            "cola_sync",
-            ContentValues().apply { put("estado", estado) },
-            "id = ?",
-            arrayOf(id.toString()),
-        )
     }
 
     private fun pendienteEn(db: SQLiteDatabase, entidad: String, entidadUuid: String): CambioEnCola? {
