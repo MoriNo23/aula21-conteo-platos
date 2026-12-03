@@ -1,8 +1,10 @@
 package com.aula21.control.data
 
+import android.os.Looper
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +29,25 @@ class SyncClienteTest {
     }
 
     @Test
+    fun `la llamada de red no se hace en el hilo principal`() = runBlocking {
+        var enHiloPrincipal = true
+        val transporte = object : TransporteHttp {
+            override fun post(ruta: String, cuerpo: String, cabeceras: Map<String, String>): RespuestaHttp {
+                enHiloPrincipal = Looper.myLooper() == Looper.getMainLooper()
+                return RespuestaHttp(
+                    200,
+                    """{"ahora":"","cursor":0,"personas":[],"cierres":[],"lineas":[],"propuestas":[]}""",
+                )
+            }
+        }
+        val cliente = SyncCliente("https://servidor.test", "clave", "disp1", "Celular", transporte)
+
+        cliente.pull(0)
+
+        assertFalse(enHiloPrincipal)
+    }
+
+    @Test
     fun `el pull pide los cambios desde el cursor con los headers de la app`() = runBlocking {
         val transporte = TransporteFalso(
             RespuestaHttp(
@@ -48,7 +69,7 @@ class SyncClienteTest {
         assertEquals(7, JSONObject(transporte.cuerpo!!).getInt("desde"))
         assertEquals("Bearer clave", transporte.cabeceras["Authorization"])
         assertEquals("disp1", transporte.cabeceras["X-Dispositivo"])
-        assertEquals("Celular+de+Ana", transporte.cabeceras["X-Dispositivo-Nombre"])
+        assertEquals("Celular%20de%20Ana", transporte.cabeceras["X-Dispositivo-Nombre"])
         assertEquals(9L, respuesta.cursor)
         assertEquals("Ana", respuesta.personas.single().nombre)
         assertEquals(2, respuesta.personas.single().rev)

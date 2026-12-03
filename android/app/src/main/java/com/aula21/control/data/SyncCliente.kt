@@ -1,5 +1,7 @@
 package com.aula21.control.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -24,7 +26,7 @@ class SyncCliente(
 
     override suspend fun pull(desde: Long): RespuestaPull {
         val cuerpo = JSONObject().put("desde", desde).toString()
-        val respuesta = transporte.post("/v1/pull", cuerpo, cabeceras())
+        val respuesta = withContext(Dispatchers.IO) { transporte.post("/v1/pull", cuerpo, cabeceras()) }
         if (respuesta.codigo != 200) throw errorDe(respuesta)
         return leerPull(respuesta.cuerpo)
     }
@@ -32,7 +34,7 @@ class SyncCliente(
     override suspend fun push(cambios: List<String>): RespuestaPush {
         // Los cambios viajan como los dio la cola, sin volver a armarlos.
         val cuerpo = "{\"cambios\":[" + cambios.joinToString(",") + "]}"
-        val respuesta = transporte.post("/v1/push", cuerpo, cabeceras())
+        val respuesta = withContext(Dispatchers.IO) { transporte.post("/v1/push", cuerpo, cabeceras()) }
         // 409 no es un error: los conflictos van en el body para que el usuario decida.
         if (respuesta.codigo == 200 || respuesta.codigo == 409) return leerPush(respuesta.cuerpo)
         throw errorDe(respuesta)
@@ -41,7 +43,8 @@ class SyncCliente(
     private fun cabeceras(): Map<String, String> = mapOf(
         "Authorization" to "Bearer $clave",
         "X-Dispositivo" to dispositivo,
-        "X-Dispositivo-Nombre" to URLEncoder.encode(nombreDispositivo, "UTF-8"),
+        // Percent-encoding: es lo que el servidor decodifica con decodeURIComponent.
+        "X-Dispositivo-Nombre" to URLEncoder.encode(nombreDispositivo, "UTF-8").replace("+", "%20"),
         "Content-Type" to "application/json; charset=utf-8",
     )
 

@@ -112,6 +112,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `la sincronizacion no corre en el hilo principal`() {
+        var enHiloPrincipal = true
+        val api = object : SyncApi {
+            override suspend fun pull(desde: Long): RespuestaPull {
+                enHiloPrincipal = Looper.myLooper() == Looper.getMainLooper()
+                return RespuestaPull("", 0, emptyList(), emptyList(), emptyList(), emptyList())
+            }
+
+            override suspend fun push(cambios: List<String>): RespuestaPush =
+                RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+
+        vm.sincronizar()
+        esperar { vm.estadoSync != EstadoSync.NADA }
+
+        assertFalse(enHiloPrincipal)
+    }
+
+    @Test
     fun `el estado de sync pasa por SIN_CONEXION cuando el servidor no responde`() {
         val api = object : SyncApi {
             override suspend fun pull(desde: Long): RespuestaPull = throw SyncException("no hay conexión con el servidor")

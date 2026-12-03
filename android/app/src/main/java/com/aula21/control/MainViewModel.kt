@@ -100,7 +100,9 @@ class MainViewModel(
         sincronizando = true
         viewModelScope.launch {
             try {
-                val resultado = recursos.sincronizador().sincronizar()
+                val resultado = withContext(Dispatchers.IO) {
+                    recursos.sincronizador().sincronizar()
+                }
                 estadoSync = resultado.estado
                 ultimoSync = recursos.ajustesSync.ultimoSyncEn
                 pendientesSync = withContext(Dispatchers.IO) {
