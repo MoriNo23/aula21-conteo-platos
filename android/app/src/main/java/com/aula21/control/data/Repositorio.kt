@@ -3,6 +3,7 @@ package com.aula21.control.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.aula21.control.domain.ReglasCierre
@@ -843,6 +844,157 @@ class Repositorio(context: Context) :
         } finally {
             db.endTransaction()
         }
+    }
+
+    /**
+     * Aplica lo que llegó del servidor. Una fila con un cambio local sin enviar no se pisa:
+     * se cuenta como omitida para que el usuario decida.
+     */
+    fun aplicarPull(
+        personas: List<FilaPersonaRemota>,
+        cierres: List<FilaCierreRemota>,
+        lineas: List<FilaLineaRemota>,
+    ): AplicacionPull {
+        val db = writableDatabase
+        var aplicadasPersonas = 0
+        var aplicadosCierres = 0
+        var aplicadasLineas = 0
+        var omitidos = 0
+        db.beginTransaction()
+        try {
+            for (persona in personas) {
+                if (aplicarPersonaRemota(db, persona)) aplicadasPersonas++ else omitidos++
+            }
+            for (cierre in cierres) {
+                if (cambioBloqueanteDe("cierre", cierre.uuid) != null) {
+                    omitidos++
+                    continue
+                }
+                val (id, lineasAplicadas) = aplicarCierreRemotoEn(db, cierre, lineas.filter { it.cierreUuid == cierre.uuid })
+                aplicadosCierres++
+                aplicadasLineas += lineasAplicadas
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return AplicacionPull(aplicadasPersonas, aplicadosCierres, aplicadasLineas, omitidos)
+    }
+
+    private fun aplicarPersonaRemota(db: SQLiteDatabase, persona: FilaPersonaRemota): Boolean {
+        if (cambioBloqueanteDe("persona", persona.uuid) != null) return false
+        val id = idDePersonaPorUuid(db, persona.uuid) ?: idDePersonaPorNombre(db, persona.nombre)
+        val values = ContentValues().apply {
+            put("nombre", persona.nombre)
+            put("rol", persona.rol)
+            put("estado", persona.estado)
+            put("alias", persona.alias)
+            put("es_pseudo", if (persona.esPseudo) 1 else 0)
+            put("uuid", persona.uuid)
+            put("rev", persona.rev)
+            put("actualizado_en", persona.actualizadoEn)
+            put("borrado", if (persona.borrado) 1 else 0)
+        }
+        return try {
+            if (id != null) {
+                db.update("persona", values, "id = ?", arrayOf(id.toString()))
+            } else {
+                db.insertOrThrow("persona", null, values)
+            }
+            true
+        } catch (e: SQLiteConstraintException) {
+            // Dos personas remotas con el mismo nombre: no se pisa la local.
+            false
+        }
+    }
+
+    private fun idDePersonaPorUuid(db: SQLiteDatabase, uuid: String): Long? {
+        db.rawQuery("SELECT id FROM persona WHERE uuid = ?", arrayOf(uuid)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        return null
+    }
+
+    private fun idDePersonaPorNombre(db: SQLiteDatabase, nombre: String): Long? {
+        db.rawQuery("SELECT id FROM persona WHERE nombre = ? COLLATE NOCASE", arrayOf(nombre)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        return null
+    }
+
+    /**
+     * Escribe un cierre del servidor y reemplaza sus líneas en bloque.
+     * Lo usa también la resolución de conflictos.
+     */
+    fun aplicarCierreRemoto(cierre: FilaCierreRemota, lineas: List<FilaLineaRemota>): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = aplicarCierreRemotoEn(db, cierre, lineas).first
+            db.setTransactionSuccessful()
+            return id
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun aplicarCierreRemotoEn(
+        db: SQLiteDatabase,
+        cierre: FilaCierreRemota,
+        lineas: List<FilaLineaRemota>,
+    ): Pair<Long, Int> {
+        var id = idDeCierrePorUuid(db, cierre.uuid)
+        val values = ContentValues().apply {
+            put("fecha_hora_real", cierre.fechaHoraReal)
+            put("fecha_efectiva", cierre.fechaEfectiva)
+            put("total_platos", cierre.totalPlatos)
+            put("encargado", cierre.encargado)
+            put("estado", cierre.estado)
+            put("uuid", cierre.uuid)
+            put("rev", cierre.rev)
+            put("actualizado_en", cierre.actualizadoEn)
+            put("borrado", if (cierre.borrado) 1 else 0)
+        }
+        if (id == null) {
+            id = db.insertOrThrow("cierre", null, values)
+        } else {
+            db.update("cierre", values, "id = ?", arrayOf(id.toString()))
+        }
+        db.delete("cierre_linea", "cierre_id = ?", arrayOf(id.toString()))
+        var aplicadas = 0
+        for (linea in lineas) {
+            val personaId = idDePersonaPorUuid(db, linea.personaUuid)
+                ?: idDePersonaPorNombre(db, linea.personaNombre)
+                ?: continue
+            db.insertOrThrow(
+                "cierre_linea",
+                null,
+                ContentValues().apply {
+                    put("cierre_id", id)
+                    put("persona_id", personaId)
+                    put("persona_nombre", linea.personaNombre)
+                    put("platos", linea.platos)
+                },
+            )
+            aplicadas++
+        }
+        return id to aplicadas
+    }
+
+    private fun idDeCierrePorUuid(db: SQLiteDatabase, uuid: String): Long? {
+        db.rawQuery("SELECT id FROM cierre WHERE uuid = ?", arrayOf(uuid)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        return null
+    }
+
+    fun actualizarRev(entidad: String, uuid: String, rev: Int) {
+        writableDatabase.update(
+            entidad,
+            ContentValues().apply { put("rev", rev) },
+            "uuid = ?",
+            arrayOf(uuid),
+        )
     }
 
     fun encolarCambio(

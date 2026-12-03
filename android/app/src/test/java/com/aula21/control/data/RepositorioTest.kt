@@ -456,6 +456,103 @@ class RepositorioTest {
     }
 
     @Test
+    fun `el pull inserta las personas del servidor`() {
+        val repo = abrirRepositorio()
+
+        repo.aplicarPull(
+            personas = listOf(
+                FilaPersonaRemota("p-remota", "Beto", "Mesero", "Activo", "", false, 3, 5, "2026-12-03T18:00:00.000Z", "disp1", false),
+            ),
+            cierres = emptyList(),
+            lineas = emptyList(),
+        )
+
+        val beto = repo.personas().first { it.nombre == "Beto" }
+        assertEquals("p-remota", beto.uuid)
+        assertEquals(3, beto.rev)
+    }
+
+    @Test
+    fun `el pull adopta la persona local que tiene el mismo nombre`() {
+        val repo = abrirRepositorio()
+        val maria = repo.personas().first { it.nombre == "María" }
+
+        repo.aplicarPull(
+            personas = listOf(
+                FilaPersonaRemota("p-remota", "María", "Mesero", "Activo", "Mari", false, 2, 5, "2026-12-03T18:00:00.000Z", "disp1", false),
+            ),
+            cierres = emptyList(),
+            lineas = emptyList(),
+        )
+
+        assertEquals(1, repo.personas().count { it.nombre == "María" })
+        assertEquals("p-remota", repo.personas().first { it.nombre == "María" }.uuid)
+        assertEquals(2, repo.personas().first { it.nombre == "María" }.rev)
+    }
+
+    @Test
+    fun `el pull reemplaza las lineas del cierre en bloque`() {
+        val repo = abrirRepositorio()
+        val ana = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(ana.id, "María", 4), CierreLinea(ana.id, "Otro", 2)))
+        val cierreLocal = repo.cierres().single()
+        // El cambio local ya se sincronizó: no bloquea al pull.
+        repo.marcarCambioAceptado(repo.cambiosPendientes().single().id)
+
+        repo.aplicarPull(
+            personas = emptyList(),
+            cierres = listOf(
+                FilaCierreRemota(cierreLocal.uuid, "2026-12-03T18:30", "2026-12-03", 5, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false),
+            ),
+            lineas = listOf(FilaLineaRemota(cierreLocal.uuid, ana.uuid, "María", 5, "2026-12-03T19:00:00.000Z")),
+        )
+
+        val cierre = repo.cierres().single()
+        assertEquals(5, cierre.totalPlatos)
+        assertEquals(1, cierre.lineas.size)
+        assertEquals("María", cierre.lineas.single().nombre)
+        assertEquals(2, cierre.rev)
+    }
+
+    @Test
+    fun `el pull aplica la lapida de un cierre`() {
+        val repo = abrirRepositorio()
+        val ana = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(ana.id, "María", 4)))
+        val uuid = repo.cierres().single().uuid
+        repo.marcarCambioAceptado(repo.cambiosPendientes().single().id)
+
+        repo.aplicarPull(
+            personas = emptyList(),
+            cierres = listOf(
+                FilaCierreRemota(uuid, "2026-12-03T18:30", "2026-12-03", 4, "turno", "contado", 3, 9, "2026-12-03T19:00:00.000Z", "disp1", true),
+            ),
+            lineas = emptyList(),
+        )
+
+        assertTrue(repo.cierres().isEmpty())
+    }
+
+    @Test
+    fun `el pull no pisa un cierre con un cambio sin enviar`() {
+        val repo = abrirRepositorio()
+        val ana = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(ana.id, "María", 4)))
+        val local = repo.cierres().single()
+
+        val aplicacion = repo.aplicarPull(
+            personas = emptyList(),
+            cierres = listOf(
+                FilaCierreRemota(local.uuid, "2026-12-03T18:30", "2026-12-03", 99, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false),
+            ),
+            lineas = emptyList(),
+        )
+
+        assertEquals(4, repo.cierres().single().totalPlatos)
+        assertEquals(1, aplicacion.omitidos)
+    }
+
+    @Test
     fun `la migracion deja la base del dueño en la cola para la carga inicial`() {
         crearBaseDatosV12()
 

@@ -36,6 +36,13 @@ data class Cierre(
     val borrado: Boolean = false,
 )
 
+data class AplicacionPull(
+    val personas: Int,
+    val cierres: Int,
+    val lineas: Int,
+    val omitidos: Int,
+)
+
 data class CambioEnCola(
     val id: Long,
     val entidad: String,
