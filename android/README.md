@@ -66,8 +66,11 @@ nada se borra de verdad, porque el servidor necesita saber qué se borró.
 
 `cola_sync` es la cola de salida: cada cambio local (un cierre guardado, una
 persona editada) queda ahí hasta que el servidor lo acepta. `estado` es
-`pendiente` (espera el push), `propuesta` (el equipo solo propone; espera que
-el dueño la apruebe) o `resuelta`.
+`pendiente` (espera el push) o `propuesta` (el equipo solo propone; espera que
+el dueño la apruebe). Cuando el dueño la aprueba desde el panel, la app trae la
+versión oficial y el cambio sale de la cola; si la rechaza, el cierre local
+queda descartado. Editar un cierre que ya está propuesto reemplaza la propuesta
+por el dato nuevo.
 
 ## Sincronización
 
