@@ -28,6 +28,17 @@ class DiffConflictoTest {
     }
 
     @Test
+    fun `el diff de un borrado no inventa numeros`() {
+        val servidor = FilaCierreRemota("c1", "2026-12-03T18:30", "2026-12-03", 4, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false)
+        // Un borrado no tiene datos: el payload llega vacío.
+        val diff = Diffs.calcular(servidor, emptyList(), JSONObject())
+
+        val platos = diff.campos.first { it.etiqueta == "Platos" }
+        assertEquals("4", platos.antes)
+        assertEquals("—", platos.despues)
+    }
+
+    @Test
     fun `el diff muestra las lineas por persona`() {
         val servidor = FilaCierreRemota("c1", "2026-12-03T18:30", "2026-12-03", 6, "turno", "contado", 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false)
         val lineasServidor = listOf(FilaLineaRemota("c1", "p1", "Ana", 4, ""))

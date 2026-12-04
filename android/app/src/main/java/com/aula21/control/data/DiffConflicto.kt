@@ -24,10 +24,10 @@ object Diffs {
     ): DiffConflicto {
         if (servidor == null) return DiffConflicto(emptyList(), emptyList())
         val campos = listOf(
-            Triple("Platos", servidor.totalPlatos.toString(), tuyo.optInt("total_platos", -1).toString()),
-            Triple("Fecha", servidor.fechaEfectiva, tuyo.optString("fecha_efectiva", "")),
-            Triple("Encargado", servidor.encargado, tuyo.optString("encargado", "")),
-            Triple("Estado", servidor.estado, tuyo.optString("estado", "")),
+            Triple("Platos", servidor.totalPlatos.toString(), tuyo.opt("total_platos")?.toString() ?: "—"),
+            Triple("Fecha", servidor.fechaEfectiva, tuyo.optString("fecha_efectiva", "—")),
+            Triple("Encargado", servidor.encargado, tuyo.optString("encargado", "—")),
+            Triple("Estado", servidor.estado, tuyo.optString("estado", "—")),
         ).filter { it.second != it.third }.map { DiferenciaCampo(it.first, it.second, it.third) }
         return DiffConflicto(campos, lineas(lineasServidor, tuyo))
     }
@@ -36,10 +36,10 @@ object Diffs {
     fun calcularPersona(servidor: FilaPersonaRemota?, tuyo: JSONObject): DiffConflicto {
         if (servidor == null) return DiffConflicto(emptyList(), emptyList())
         val campos = listOf(
-            Triple("Nombre", servidor.nombre, tuyo.optString("nombre", "")),
-            Triple("Rol", servidor.rol, tuyo.optString("rol", "")),
-            Triple("Estado", servidor.estado, tuyo.optString("estado", "")),
-            Triple("Alias", servidor.alias, tuyo.optString("alias", "")),
+            Triple("Nombre", servidor.nombre, tuyo.optString("nombre", "—")),
+            Triple("Rol", servidor.rol, tuyo.optString("rol", "—")),
+            Triple("Estado", servidor.estado, tuyo.optString("estado", "—")),
+            Triple("Alias", servidor.alias, tuyo.optString("alias", "—")),
         ).filter { it.second != it.third }.map { DiferenciaCampo(it.first, it.second, it.third) }
         return DiffConflicto(campos, emptyList())
     }
