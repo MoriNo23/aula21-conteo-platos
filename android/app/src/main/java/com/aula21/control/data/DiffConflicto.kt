@@ -32,6 +32,18 @@ object Diffs {
         return DiffConflicto(campos, lineas(lineasServidor, tuyo))
     }
 
+    /** El diff de una persona: nombre, rol, estado y alias. */
+    fun calcularPersona(servidor: FilaPersonaRemota?, tuyo: JSONObject): DiffConflicto {
+        if (servidor == null) return DiffConflicto(emptyList(), emptyList())
+        val campos = listOf(
+            Triple("Nombre", servidor.nombre, tuyo.optString("nombre", "")),
+            Triple("Rol", servidor.rol, tuyo.optString("rol", "")),
+            Triple("Estado", servidor.estado, tuyo.optString("estado", "")),
+            Triple("Alias", servidor.alias, tuyo.optString("alias", "")),
+        ).filter { it.second != it.third }.map { DiferenciaCampo(it.first, it.second, it.third) }
+        return DiffConflicto(campos, emptyList())
+    }
+
     /** Las líneas se emparejan por `persona_uuid`; si el payload no trae líneas, se usan las del servidor. */
     private fun lineas(lineasServidor: List<FilaLineaRemota>, tuyo: JSONObject): List<DiferenciaLinea> {
         val tuyas = mutableListOf<Pair<String, Pair<String, Int>>>()

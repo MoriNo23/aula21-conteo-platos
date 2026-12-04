@@ -9,6 +9,8 @@ import com.aula21.control.data.ConflictoPendiente
 import com.aula21.control.data.DecisionConflicto
 import com.aula21.control.data.FilaCierreRemota
 import com.aula21.control.data.FilaLineaRemota
+import com.aula21.control.data.FilaPersonaRemota
+import com.aula21.control.data.Conflicto
 import com.aula21.control.data.RespuestaPull
 import com.aula21.control.data.RespuestaPush
 import com.aula21.control.data.SyncApi
@@ -170,6 +172,36 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `un conflicto del servidor deja el dialogo abierto para decidir`() {
+        val api = ApiFalso(
+            { RespuestaPull("", 0, emptyList(), emptyList(), emptyList(), emptyList()) },
+            { cambios ->
+                val uuid = JSONObject(cambios.first()).getString("uuid")
+                RespuestaPush(
+                    "",
+                    emptyList(),
+                    listOf(Conflicto("cierre", uuid, 2, """{"total_platos":25}""", """{"total_platos":30}""")),
+                    emptyList(),
+                    emptyList(),
+                )
+            },
+        )
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+        esperar { !vm.cargando }
+        val persona = vm.personas.first { it.nombre == "María" }
+
+        vm.guardarCierre(listOf(LineaConteo(personaId = persona.id, nombre = persona.nombre, platos = 4))) { }
+        esperar { vm.conflicto != null }
+
+        assertEquals("cierre", vm.conflicto?.entidad)
+        assertEquals(2, vm.conflicto?.rev)
+        // El diff se arma contra nuestra versión local (la que está en la cola).
+        assertEquals(4, vm.conflicto?.tuyo?.optInt("total_platos"))
+    }
+
+    @Test
     fun `tomar el servidor escribe la version del servidor y saca el cambio de la cola`() {
         val escenario = escenarioConConflicto()
         val contenedor = escenario.contenedor
@@ -211,6 +243,39 @@ class MainViewModelTest {
         val pendiente = contenedor.repositorio.cambiosPendientes().single()
         assertEquals(2, JSONObject(pendiente.payload).getInt("base_rev"))
         assertEquals(30, contenedor.repositorio.cierres().single().totalPlatos)
+        // La rev local queda al día: si no, la siguiente edición vuelve a chocar.
+        assertEquals(2, contenedor.repositorio.cierres().single().rev)
+    }
+
+    @Test
+    fun `tomar el servidor en un conflicto de persona deja la version del servidor`() {
+        val api = ApiFalso(
+            { RespuestaPull("", 0, emptyList(), emptyList(), emptyList(), emptyList()) },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList()) },
+        )
+        val contenedor = Aula21Container(context, api)
+        contenedor.ajustesSync.clave = "clave"
+        val vm = MainViewModel(context, contenedor)
+        esperar { !vm.cargando }
+        val maria = vm.personas.first { it.nombre == "María" }
+        vm.guardarPersona(maria.copy(alias = "Mari"))
+        esperar { contenedor.repositorio.contarCambiosPendientes() == 1 }
+        val uuid = contenedor.repositorio.personas().first { it.nombre == "María" }.uuid
+
+        vm.conflicto = ConflictoPendiente(
+            "persona", uuid, 2,
+            null,
+            emptyList(),
+            JSONObject().put("nombre", "María").put("rol", "Mesero").put("estado", "Activo").put("alias", "Mari"),
+            FilaPersonaRemota(uuid, "María", "Mesero", "Activo", "Mar", false, 2, 9, "2026-12-03T19:00:00.000Z", "disp1", false),
+        )
+
+        vm.resolverConflicto(DecisionConflicto.TOMAR_SERVIDOR)
+        esperar { contenedor.repositorio.contarCambiosPendientes() == 0 }
+
+        val persona = contenedor.repositorio.personas().first { it.nombre == "María" }
+        assertEquals("Mar", persona.alias)
+        assertEquals(2, persona.rev)
     }
 
     /** Un cierre local de 30 platos con un cambio en la cola: la fila que el servidor quiere pisar. */

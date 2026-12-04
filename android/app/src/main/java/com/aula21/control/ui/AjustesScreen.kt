@@ -196,7 +196,7 @@ fun AjustesScreen(vm: MainViewModel) {
                     )
                     Button(
                         onClick = { vm.guardarConfiguracionSync(url, clave, nombre) },
-                        enabled = !vm.sincronizando && vm.estadoSync != EstadoSync.SIN_CONEXION,
+                        enabled = !vm.sincronizando,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (vm.sincronizando) "Sincronizando…" else "Sincronizar ahora")
@@ -503,6 +503,7 @@ private fun DialogoPersona(
                                 rol = rol,
                                 estado = estado,
                                 alias = alias.trim(),
+                                esPseudo = inicial?.esPseudo ?: false,
                             ),
                         )
                     }

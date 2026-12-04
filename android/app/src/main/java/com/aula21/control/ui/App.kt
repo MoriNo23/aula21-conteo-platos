@@ -120,7 +120,11 @@ fun Aula21App() {
     vm.conflicto?.let { conflicto ->
         DialogoConflicto(
             uuid = conflicto.uuid,
-            diff = Diffs.calcular(conflicto.servidor, conflicto.lineas, conflicto.tuyo),
+            diff = if (conflicto.servidor != null) {
+                Diffs.calcular(conflicto.servidor, conflicto.lineas, conflicto.tuyo)
+            } else {
+                Diffs.calcularPersona(conflicto.personaServidor, conflicto.tuyo)
+            },
             onTomarServidor = { vm.resolverConflicto(DecisionConflicto.TOMAR_SERVIDOR) },
             onMantenerMio = { vm.resolverConflicto(DecisionConflicto.MANTENER_MIO) },
             onAhoraNo = { vm.cerrarConflicto() },

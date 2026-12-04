@@ -231,4 +231,150 @@ class SincronizadorTest {
         assertEquals("p-remota", repo.personas().first { it.nombre == "Beto" }.uuid)
         assertEquals(4L, ajustes.cursor)
     }
+
+    @Test
+    fun `cuando el dueno acepta la propuesta el cierre local queda como el del servidor`() = runBlocking {
+        val ajustes = ajustesConClave()
+        val uuid = guardarCierreDePrueba()
+        var pendientes = listOf(FilaPropuestaRemota(7, "cierre", uuid, "{}", 0, "pendiente", "2026-12-03T18:00:00.000Z"))
+        val api = ApiFalso(
+            {
+                RespuestaPull(
+                    "", 3,
+                    emptyList(),
+                    if (pendientes.isEmpty()) {
+                        listOf(
+                            FilaCierreRemota(
+                                uuid, "2026-12-03T18:30", "2026-12-03", 30, "turno", "contado",
+                                2, 9, "2026-12-03T18:40:00.000Z", "dueno", false,
+                            ),
+                        )
+                    } else {
+                        emptyList()
+                    },
+                    emptyList(),
+                    pendientes,
+                )
+            },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), listOf(PropuestaCreada(7, "cierre", uuid, "pendiente"))) },
+        )
+        val sincronizador = Sincronizador(repo, api, ajustes)
+
+        sincronizador.sincronizar()
+        assertEquals("propuesta", repo.cambiosBloqueantes().single().estado)
+
+        // El dueño la consolidó: ya no está entre las propuestas pendientes.
+        pendientes = emptyList()
+        sincronizador.sincronizar()
+
+        val cierre = repo.cierres().single()
+        assertEquals(30, cierre.totalPlatos)
+        assertEquals(2, cierre.rev)
+        assertTrue(repo.cambiosBloqueantes().isEmpty())
+    }
+
+    @Test
+    fun `cuando el dueno rechaza la propuesta el cierre local se descarta`() = runBlocking {
+        val ajustes = ajustesConClave()
+        val uuid = guardarCierreDePrueba()
+        var pendientes = listOf(FilaPropuestaRemota(7, "cierre", uuid, "{}", 0, "pendiente", "2026-12-03T18:00:00.000Z"))
+        val api = ApiFalso(
+            { RespuestaPull("", 3, emptyList(), emptyList(), emptyList(), pendientes) },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), listOf(PropuestaCreada(7, "cierre", uuid, "pendiente"))) },
+        )
+        val sincronizador = Sincronizador(repo, api, ajustes)
+
+        sincronizador.sincronizar()
+        pendientes = emptyList()
+        sincronizador.sincronizar()
+
+        assertTrue(repo.cierres().isEmpty())
+        assertTrue(repo.cambiosBloqueantes().isEmpty())
+    }
+
+    @Test
+    fun `editar un cierre con propuesta pendiente no crea otra propuesta`() = runBlocking {
+        val ajustes = ajustesConClave()
+        val uuid = guardarCierreDePrueba()
+        val api = ApiFalso(
+            { RespuestaPull("", 3, emptyList(), emptyList(), emptyList(), emptyList()) },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), listOf(PropuestaCreada(7, "cierre", uuid, "pendiente"))) },
+        )
+        val sincronizador = Sincronizador(repo, api, ajustes)
+
+        sincronizador.sincronizar()
+        assertEquals("propuesta", repo.cambiosBloqueantes().single().estado)
+
+        // El usuario edita el cierre otra vez.
+        repo.guardarCierre(
+            LocalDateTime.of(2026, 12, 3, 19, 0),
+            listOf(CierreLinea(1L, "Ana", 9)),
+            cierreId = repo.cierres().single().id,
+        )
+
+        val bloqueantes = repo.cambiosBloqueantes()
+        assertEquals(1, bloqueantes.size)
+        assertEquals("pendiente", bloqueantes.single().estado)
+        assertTrue(bloqueantes.single().propuestaId == null)
+    }
+
+    @Test
+    fun `el push manda el uuid nuevo de una persona que el pull adopto por nombre`() = runBlocking {
+        val ajustes = ajustesConClave()
+        val maria = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(LocalDateTime.of(2026, 12, 3, 18, 30), listOf(CierreLinea(maria.id, "María", 4)))
+        val uuid = repo.cierres().single().uuid
+        val api = ApiFalso(
+            {
+                RespuestaPull(
+                    "", 4,
+                    listOf(
+                        FilaPersonaRemota(
+                            "p-servidor", "María", "Mesero", "Activo", "", false, 3, 5,
+                            "2026-12-03T18:00:00.000Z", "disp1", false,
+                        ),
+                    ),
+                    emptyList(),
+                    emptyList(),
+                    emptyList(),
+                )
+            },
+            { RespuestaPush("", listOf(Aceptado("cierre", uuid, 1)), emptyList(), emptyList(), emptyList()) },
+        )
+        val sincronizador = Sincronizador(repo, api, ajustesConClave())
+        sincronizador.sincronizar()
+
+        assertEquals("p-servidor", repo.personas().first { it.nombre == "María" }.uuid)
+        assertTrue(api.pushes.first().single().contains("\"persona_uuid\":\"p-servidor\""))
+    }
+
+    @Test
+    fun `los cambios del servidor que no se aplican por un cambio local se avisan`() = runBlocking {
+        val ajustes = ajustesConClave()
+        val uuid = guardarCierreDePrueba()
+        val api = ApiFalso(
+            {
+                RespuestaPull(
+                    "", 4,
+                    emptyList(),
+                    listOf(
+                        FilaCierreRemota(
+                            uuid, "2026-12-03T18:30", "2026-12-03", 30, "turno", "contado",
+                            2, 9, "2026-12-03T18:40:00.000Z", "dueno", false,
+                        ),
+                    ),
+                    emptyList(),
+                    emptyList(),
+                )
+            },
+            { RespuestaPush("", emptyList(), emptyList(), emptyList(), emptyList()) },
+        )
+        val sincronizador = Sincronizador(repo, api, ajustes)
+
+        val resultado = sincronizador.sincronizar()
+
+        assertEquals(1, resultado.omitidos)
+        assertEquals(4, repo.cierres().single().totalPlatos)
+        assertTrue(resultado.mensaje.contains("pendiente"))
+    }
 }

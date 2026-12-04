@@ -104,6 +104,7 @@ class MainViewModel(
                     recursos.sincronizador().sincronizar()
                 }
                 estadoSync = resultado.estado
+                conflicto = resultado.conflictos.firstOrNull()
                 ultimoSync = recursos.ajustesSync.ultimoSyncEn
                 pendientesSync = withContext(Dispatchers.IO) {
                     recursos.mutex.withLock { recursos.repositorio.contarCambiosPendientes() }
@@ -154,13 +155,19 @@ class MainViewModel(
                 when (decision) {
                     DecisionConflicto.TOMAR_SERVIDOR -> {
                         val servidor = actual.servidor
-                        if (servidor == null) {
+                        val personaServidor = actual.personaServidor
+                        if (servidor == null && personaServidor == null) {
                             mensaje = "No se pudo leer la versión del servidor: el cambio sigue en la cola"
                             return@launch
                         }
                         withContext(Dispatchers.IO) {
                             recursos.mutex.withLock {
-                                recursos.repositorio.aplicarCierreRemoto(servidor, actual.lineas)
+                                if (servidor != null) {
+                                    recursos.repositorio.aplicarCierreRemoto(servidor, actual.lineas)
+                                }
+                                if (personaServidor != null) {
+                                    recursos.repositorio.aplicarPersonaServidor(personaServidor)
+                                }
                                 recursos.repositorio.borrarCambio(cambio.id)
                             }
                         }
@@ -170,6 +177,8 @@ class MainViewModel(
                         withContext(Dispatchers.IO) {
                             recursos.mutex.withLock {
                                 recursos.repositorio.actualizarPayload(cambio.id, payload, actual.rev)
+                                // La fila local queda en la rev del servidor: el próximo push usa esa base.
+                                recursos.repositorio.actualizarRev(actual.entidad, actual.uuid, actual.rev)
                             }
                         }
                     }

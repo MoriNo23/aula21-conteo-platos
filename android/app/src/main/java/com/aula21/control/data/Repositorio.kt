@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
+import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -881,8 +882,12 @@ class Repositorio(context: Context) :
         return AplicacionPull(aplicadasPersonas, aplicadosCierres, aplicadasLineas, omitidos)
     }
 
-    private fun aplicarPersonaRemota(db: SQLiteDatabase, persona: FilaPersonaRemota): Boolean {
-        if (cambioBloqueanteDe("persona", persona.uuid) != null) return false
+    private fun aplicarPersonaRemota(
+        db: SQLiteDatabase,
+        persona: FilaPersonaRemota,
+        ignorarBloqueo: Boolean = false,
+    ): Boolean {
+        if (!ignorarBloqueo && cambioBloqueanteDe("persona", persona.uuid) != null) return false
         val id = idDePersonaPorUuid(db, persona.uuid) ?: idDePersonaPorNombre(db, persona.nombre)
         val values = ContentValues().apply {
             put("nombre", persona.nombre)
@@ -997,6 +1002,62 @@ class Repositorio(context: Context) :
         )
     }
 
+    /**
+     * Un cierre que el dueño rechazó: queda como lápida local y no se manda al servidor.
+     */
+    fun descartarCierreLocal(uuid: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE cierre SET borrado = 1 WHERE uuid = ?", arrayOf(uuid))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Escribe una persona del servidor. Lo usa la resolución de conflictos.
+     */
+    fun aplicarPersonaServidor(persona: FilaPersonaRemota) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            aplicarPersonaRemota(db, persona, ignorarBloqueo = true)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * El pull puede cambiar el uuid de una persona (la adopta por nombre): el payload en cola
+     * se repara para que el servidor reciba el uuid que ahora conoce.
+     */
+    fun rearmarPayload(payload: String): String {
+        val raiz = try {
+            JSONObject(payload)
+        } catch (e: org.json.JSONException) {
+            return payload
+        }
+        val datos = raiz.optJSONObject("datos") ?: return payload
+        val lineas = datos.optJSONArray("lineas") ?: return payload
+        var reparado = false
+        for (i in 0 until lineas.length()) {
+            val linea = lineas.optJSONObject(i) ?: continue
+            val uuid = linea.optString("persona_uuid")
+            val nombre = linea.optString("persona_nombre")
+            if (uuid.isBlank() || nombre.isBlank()) continue
+            val db = readableDatabase
+            if (idDePersonaPorUuid(db, uuid) != null) continue
+            val personaId = idDePersonaPorNombre(db, nombre) ?: continue
+            val uuidActual = uuidDePersona(db, personaId) ?: continue
+            linea.put("persona_uuid", uuidActual)
+            reparado = true
+        }
+        return if (reparado) raiz.put("datos", datos).toString() else payload
+    }
+
     fun encolarCambio(
         entidad: String,
         entidadUuid: String,
@@ -1015,7 +1076,7 @@ class Repositorio(context: Context) :
         payload: String,
         baseRev: Int?,
     ): Long {
-        val existente = pendienteEn(db, entidad, entidadUuid)
+        val existente = bloqueanteEn(db, entidad, entidadUuid)
         if (existente != null) {
             db.update(
                 "cola_sync",
@@ -1023,6 +1084,9 @@ class Repositorio(context: Context) :
                     put("operacion", operacion)
                     put("payload", payload)
                     if (baseRev == null) putNull("base_rev") else put("base_rev", baseRev)
+                    // Si el cambio estaba esperando al dueño, vuelve a la cola: se manda el dato nuevo.
+                    put("estado", "pendiente")
+                    putNull("propuesta_id")
                 },
                 "id = ?",
                 arrayOf(existente.id.toString()),
@@ -1094,9 +1158,10 @@ class Repositorio(context: Context) :
         }
     }
 
-    private fun pendienteEn(db: SQLiteDatabase, entidad: String, entidadUuid: String): CambioEnCola? {
+    /** Un cambio en cola bloquea la fila, esté pendiente de envío o esperando al dueño. */
+    private fun bloqueanteEn(db: SQLiteDatabase, entidad: String, entidadUuid: String): CambioEnCola? {
         db.rawQuery(
-            "$SELECCION_CAMBIO WHERE entidad = ? AND entidad_uuid = ? AND estado = 'pendiente' ORDER BY id LIMIT 1",
+            "$SELECCION_CAMBIO WHERE entidad = ? AND entidad_uuid = ? AND estado IN ('pendiente', 'propuesta') ORDER BY id LIMIT 1",
             arrayOf(entidad, entidadUuid),
         ).use { c -> if (c.moveToFirst()) return leerCambio(c) }
         return null

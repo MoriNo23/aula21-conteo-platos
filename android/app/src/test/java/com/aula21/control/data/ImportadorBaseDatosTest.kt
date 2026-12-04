@@ -197,7 +197,7 @@ class ImportadorBaseDatosTest {
     @Test
     fun `rechaza una version futura y conserva la base actual`() {
         crearDatosActuales()
-        val futuro = crearRespaldo(version = 13)
+        val futuro = crearRespaldo(version = 14)
 
         val error = assertThrows(ImportacionBaseDatosException::class.java) {
             importador.importar(futuro, repositorio)
@@ -208,6 +208,22 @@ class ImportadorBaseDatosTest {
             "Personal actual",
             repositorio.personas().single { it.nombre == "Personal actual" }.nombre,
         )
+        assertEquals(3, repositorio.cierres().single().totalPlatos)
+    }
+
+    @Test
+    fun `importa el respaldo de la version actual`() {
+        crearDatosActuales()
+        val origen = archivoTemporal("respaldo-actual.db")
+        // El respaldo es una copia del archivo vivo de la base.
+        repositorio.close()
+        repositorio.archivoBaseDatos().copyTo(origen, overwrite = true)
+        repositorio = Repositorio(context)
+
+        repositorio = importador.importar(origen, repositorio)
+
+        assertEquals(13, repositorio.readableDatabase.version)
+        assertEquals("Personal actual", repositorio.personas().single { it.nombre == "Personal actual" }.nombre)
         assertEquals(3, repositorio.cierres().single().totalPlatos)
     }
 
