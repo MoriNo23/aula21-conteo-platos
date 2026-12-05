@@ -15,7 +15,7 @@ import java.time.LocalDateTime
 import java.util.UUID
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 13) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 14) {
 
     private val appContext = context.applicationContext
 
@@ -53,6 +53,8 @@ class Repositorio(context: Context) :
         sembrarPersonal(db)
         crearTablaTurnoSemana(db)
         sembrarDiasLibres(db)
+        crearTablaTurno(db)
+        sembrarTurnos(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -196,6 +198,21 @@ class Repositorio(context: Context) :
             asignarUuids(db)
             encolarCargaInicial(db)
         }
+        if (oldVersion < 14) {
+            // El mensaje vigente cambia quién descansa y agrega el tipo de turno por día.
+            // Bases viejas sintéticas pueden no traer estas tablas: las creamos antes de sembrar.
+            if (!existeTabla(db, "turno_semana")) crearTablaTurnoSemana(db)
+            if (!existeTabla(db, "cena_seleccion")) crearTablaCenaSeleccion(db)
+            db.delete("turno_semana", null, null)
+            db.delete(
+                "cena_seleccion",
+                "fecha >= ?",
+                arrayOf(fechaEfectiva(LocalDateTime.now()).toString()),
+            )
+            crearTablaTurno(db)
+            sembrarDiasLibres(db)
+            sembrarTurnos(db)
+        }
     }
 
     /**
@@ -324,13 +341,13 @@ class Repositorio(context: Context) :
 
     private fun sembrarDiasLibres(db: SQLiteDatabase) {
         val patron = mapOf(
-            1 to listOf("Kelly", "Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"),
-            2 to listOf("jexciel", "lyceth", "Yesmar", "Sergio", "Jesús", "Carlos", "Gressy", "René", "Yovanka"),
-            3 to listOf("Sergio", "María", "lyceth", "Ender", "René", "Anthony", "Majo"),
-            4 to listOf("Sergio"),
-            5 to listOf("Sergio"),
-            6 to listOf("Sergio"),
-            7 to listOf("Sergio", "Ender"),
+            1 to listOf("Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"),
+            2 to listOf("jexciel", "Yesmar", "Jesús", "Carlos", "Majo", "René", "Yovanka"),
+            3 to listOf("María", "Kelly", "Ender", "René", "Anthony", "Gressy"),
+            4 to emptyList(),
+            5 to emptyList(),
+            6 to emptyList(),
+            7 to listOf("Ender"),
         )
         db.beginTransaction()
         try {
@@ -359,6 +376,61 @@ class Repositorio(context: Context) :
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    private fun crearTablaTurno(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS turno (
+                dia_semana INTEGER NOT NULL,
+                persona_id INTEGER NOT NULL,
+                tipo TEXT NOT NULL CHECK (tipo IN ('diurno', 'nocturno')),
+                manual INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (dia_semana, persona_id)
+            )
+            """.trimIndent(),
+        )
+    }
+
+    private fun sembrarTurnos(db: SQLiteDatabase) {
+        val diurnos = mapOf(
+            1 to listOf("jexciel", "Gressy", "Ali", "René", "Yovanka"),
+            2 to listOf("Sergio", "Gressy", "Ali", "René"),
+            3 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
+            4 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
+            5 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
+            6 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
+            7 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
+        )
+        val nocturnos = (1..7).associateWith { listOf("Yelimar", "Anthony", "Allan", "Carlos") }
+        db.beginTransaction()
+        try {
+            for ((dia, nombres) in diurnos) insertarTurnos(db, dia, "diurno", nombres)
+            for ((dia, nombres) in nocturnos) insertarTurnos(db, dia, "nocturno", nombres)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun insertarTurnos(db: SQLiteDatabase, dia: Int, tipo: String, nombres: List<String>) {
+        for (nombre in nombres) {
+            val id = db.rawQuery(
+                "SELECT id FROM persona WHERE nombre = ?",
+                arrayOf(nombre),
+            ).use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: continue
+            db.insertWithOnConflict(
+                "turno",
+                null,
+                ContentValues().apply {
+                    put("dia_semana", dia)
+                    put("persona_id", id)
+                    put("tipo", tipo)
+                    put("manual", 0)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
         }
     }
 

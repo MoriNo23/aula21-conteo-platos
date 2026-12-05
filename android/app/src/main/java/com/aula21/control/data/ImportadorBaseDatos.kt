@@ -283,7 +283,7 @@ class ImportadorBaseDatos(context: Context) {
     companion object {
         const val MAX_SIZE_BYTES = 100L * 1024L * 1024L
         private const val VERSION_MINIMA = 1
-        private const val VERSION_ACTUAL = 13
+        private const val VERSION_ACTUAL = 14
         private val CABECERA_SQLITE = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
         private val TABLAS_REQUERIDAS = setOf("persona", "cierre", "cierre_linea")
         private val TABLAS_V2 = setOf("cierre_auditoria", "operacion_sincronizacion")

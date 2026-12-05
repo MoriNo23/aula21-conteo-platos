@@ -36,13 +36,79 @@ class RepositorioTest {
     }
 
     @Test
+    fun `el patron de libres de la v14 es el del mensaje vigente`() {
+        val repo = abrirRepositorio()
+        val nombres = repo.personas().associateBy { it.id }.mapValues { it.value.nombre }
+        val porDia = (1..7).associateWith { dia ->
+            repo.turnoSemana()[dia].orEmpty().mapNotNull { nombres[it] }.toSet()
+        }
+
+        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(setOf("Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"), porDia[1])
+        assertEquals(setOf("jexciel", "Yesmar", "Jesús", "Carlos", "Majo", "René", "Yovanka"), porDia[2])
+        assertEquals(setOf("María", "Kelly", "Ender", "René", "Anthony", "Gressy"), porDia[3])
+        assertTrue(porDia[4]!!.isEmpty())
+        assertTrue(porDia[5]!!.isEmpty())
+        assertTrue(porDia[6]!!.isEmpty())
+        assertEquals(setOf("Ender"), porDia[7])
+    }
+
+    @Test
+    fun `la migracion v13 a v14 reescribe el patron y conserva cierres`() {
+        val anterior = abrirRepositorio()
+        val ana = anterior.personas().first { it.nombre == "María" }
+        val sergio = anterior.personas().first { it.nombre == "Sergio" }
+        anterior.guardarCierre(
+            LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(CierreLinea(ana.id, "María", 9)),
+        )
+        val db = anterior.writableDatabase
+        db.execSQL("DELETE FROM turno_semana")
+        db.execSQL("INSERT INTO turno_semana (dia_semana, persona_id) VALUES (4, ?)", arrayOf(sergio.id.toString()))
+        db.execSQL("DROP TABLE turno")
+        db.execSQL("PRAGMA user_version = 13")
+        anterior.close()
+        repositorio = null
+
+        val repo = abrirRepositorio()
+
+        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(1, repo.cierres().size)
+        assertEquals(9, repo.cierres().single().totalPlatos)
+        assertEquals("María", repo.cierres().single().lineas.single().nombre)
+        assertTrue(repo.turnoSemana()[4].isNullOrEmpty())
+        val lunes = repo.turnoSemana()[1].orEmpty()
+        assertTrue(lunes.any { id -> repo.personas().first { it.id == id }.nombre == "Sergio" })
+    }
+
+    @Test
+    fun `la tabla turno nace sembrada con diurnos y nocturnos`() {
+        val repo = abrirRepositorio()
+        fun tiposDe(nombre: String) = repo.readableDatabase.rawQuery(
+            "SELECT t.dia_semana, t.tipo FROM turno t JOIN persona p ON p.id = t.persona_id " +
+                "WHERE p.nombre = ? ORDER BY t.dia_semana",
+            arrayOf(nombre),
+        ).use { c -> buildMap { while (c.moveToNext()) put(c.getInt(0), c.getString(1)) } }
+
+        assertEquals((2..7).associateWith { "diurno" }, tiposDe("Sergio"))
+        assertEquals(mapOf(1 to "diurno"), tiposDe("jexciel"))
+        assertEquals(listOf(1, 3, 4, 5, 6, 7).associateWith { "diurno" }, tiposDe("Yovanka"))
+        assertEquals((1..7).associateWith { "diurno" }, tiposDe("Ali"))
+        assertEquals((1..7).associateWith { "diurno" }, tiposDe("René"))
+        assertEquals((1..7).associateWith { "diurno" }, tiposDe("Gressy"))
+        for (nombre in listOf("Yelimar", "Anthony", "Allan", "Carlos")) {
+            assertEquals((1..7).associateWith { "nocturno" }, tiposDe(nombre))
+        }
+    }
+
+    @Test
     fun `la migracion v1 a v13 conserva cierres y lineas`() {
         crearBaseDatosV1()
 
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
-        assertEquals(13, repo.readableDatabase.version)
+        assertEquals(14, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
@@ -91,7 +157,7 @@ class RepositorioTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(13, repo.readableDatabase.version)
+        assertEquals(14, repo.readableDatabase.version)
         assertFalse(columnas(repo, "cierre").contains("sincronizado"))
         assertEquals(2, filas(repo, "cierre_linea"))
         assertEquals(1, filas(repo, "cierre_auditoria"))
@@ -634,7 +700,7 @@ class RepositorioTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(13, repo.readableDatabase.version)
+        assertEquals(14, repo.readableDatabase.version)
         val cierre = repo.cierres().single()
         assertEquals(9, cierre.totalPlatos)
         assertEquals("Ana", cierre.lineas.single().nombre)

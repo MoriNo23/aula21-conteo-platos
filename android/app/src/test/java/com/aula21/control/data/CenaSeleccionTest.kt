@@ -72,7 +72,7 @@ class CenaSeleccionTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(13,repo.readableDatabase.version)
+        assertEquals(14,repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         val columnas = repo.readableDatabase.rawQuery("PRAGMA table_info(turno_dia)", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -100,7 +100,7 @@ class CenaSeleccionTest {
         val seleccion = repo.cenaSeleccion(lunes)
 
         assertEquals(19, seleccion.size)
-        assertEquals(11, seleccion.count { it.incluida })
+        assertEquals(12, seleccion.count { it.incluida })
         val admin = repo.personas().first { it.nombre == "administración" }.id
         assertTrue(seleccion.none { it.personaId == admin })
     }
@@ -151,7 +151,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(13,migrado.readableDatabase.version)
+        assertEquals(14,migrado.readableDatabase.version)
         assertEquals(1, migrado.cierres().size)
         val yovanka = migrado.personas().first { it.nombre == "Yovanka" }.id
         assertTrue(yovanka !in migrado.turnoSemana()[1].orEmpty())
@@ -174,28 +174,28 @@ class CenaSeleccionTest {
         val repo = abrirRepositorio()
         val semanas = repo.turnoSemana()
 
-        assertEquals(listOf(8, 9, 7, 1, 1, 1, 2), (1..7).map { semanas[it]!!.size })
+        assertEquals(listOf(7, 7, 6, 0, 0, 0, 1), (1..7).map { semanas[it].orEmpty().size })
         val admin = repo.personas().first { it.nombre == "administración" }.id
-        assertTrue((1..7).all { admin !in semanas[it]!! })
+        assertTrue((1..7).all { admin !in semanas[it].orEmpty() })
     }
 
     @Test
     fun `cena del domingo usa el dia 7 y respeta desmarcados`() {
         val repo = abrirRepositorio()
         val domingo = fechaDelDia(7)
-        val sergio = repo.personas().first { it.nombre == "Sergio" }.id
+        val ender = repo.personas().first { it.nombre == "Ender" }.id
 
         val seleccion = repo.cenaSeleccion(domingo)
 
         assertEquals(19, seleccion.size)
-        assertEquals(17, seleccion.count { it.incluida })
-        assertFalse(seleccion.single { it.personaId == sergio }.incluida)
+        assertEquals(18, seleccion.count { it.incluida })
+        assertFalse(seleccion.single { it.personaId == ender }.incluida)
 
-        repo.marcarTurnoSemana(7, sergio, false)
-        assertTrue(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
+        repo.marcarTurnoSemana(7, ender, false)
+        assertTrue(repo.cenaSeleccion(domingo).single { it.personaId == ender }.incluida)
 
-        repo.marcarTurnoSemana(7, sergio, true)
-        assertFalse(repo.cenaSeleccion(domingo).single { it.personaId == sergio }.incluida)
+        repo.marcarTurnoSemana(7, ender, true)
+        assertFalse(repo.cenaSeleccion(domingo).single { it.personaId == ender }.incluida)
     }
 
     @Test
@@ -205,7 +205,7 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(13,migrado.readableDatabase.version)
+        assertEquals(14,migrado.readableDatabase.version)
         val ali = migrado.personas().first { it.nombre == "Ali" }.id
         assertTrue(migrado.cenaSeleccion(dia).single { it.personaId == ali }.incluida)
     }
@@ -216,7 +216,7 @@ class CenaSeleccionTest {
         Repositorio(context).use { it.personas() }
         val archivo = context.getDatabasePath("aula21.db")
         SQLiteDatabase.openDatabase(archivo.absolutePath, null, 0).use { db ->
-            val sergio = db.rawQuery("SELECT id FROM persona WHERE nombre = 'Sergio'", null).use { c ->
+            val ender = db.rawQuery("SELECT id FROM persona WHERE nombre = 'Ender'", null).use { c ->
                 c.moveToFirst(); c.getLong(0)
             }
             db.delete("cena_seleccion", "fecha = ?", arrayOf(dia.toString()))
@@ -225,8 +225,8 @@ class CenaSeleccionTest {
                 null,
                 ContentValues().apply {
                     put("fecha", dia.toString())
-                    put("persona_id", sergio)
-                    put("nombre", "Sergio")
+                    put("persona_id", ender)
+                    put("nombre", "Ender")
                     put("incluida", 1)
                     put("registrado_en", "2026-11-29T10:00:00")
                 },
@@ -237,9 +237,9 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(13,migrado.readableDatabase.version)
-        val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
-        assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == sergio }.incluida)
+        assertEquals(14,migrado.readableDatabase.version)
+        val ender = migrado.personas().first { it.nombre == "Ender" }.id
+        assertFalse(migrado.cenaSeleccion(dia).single { it.personaId == ender }.incluida)
     }
 
     @Test
@@ -254,11 +254,11 @@ class CenaSeleccionTest {
 
         val migrado = abrirRepositorio()
 
-        assertEquals(13,migrado.readableDatabase.version)
-        assertEquals(2, migrado.turnoSemana()[7]!!.size)
-        val sergio = migrado.personas().first { it.nombre == "Sergio" }.id
-        assertTrue(sergio in migrado.turnoSemana()[7]!!)
-        assertEquals(17, migrado.cenaSeleccion(dia).count { it.incluida })
+        assertEquals(14,migrado.readableDatabase.version)
+        assertEquals(1, migrado.turnoSemana()[7].orEmpty().size)
+        val ender = migrado.personas().first { it.nombre == "Ender" }.id
+        assertTrue(ender in migrado.turnoSemana()[7].orEmpty())
+        assertEquals(18, migrado.cenaSeleccion(dia).count { it.incluida })
     }
 
     @Test
@@ -289,12 +289,12 @@ class CenaSeleccionTest {
     fun `cenaSeleccion marca quien libra ese dia`() {
         val repo = abrirRepositorio()
         val dia = fechaDelDia(7)
-        val sergio = repo.personas().first { it.nombre == "Sergio" }.id
+        val ender = repo.personas().first { it.nombre == "Ender" }.id
         val maria = repo.personas().first { it.nombre == "María" }.id
 
         val seleccion = repo.cenaSeleccion(dia)
 
-        assertTrue(seleccion.single { it.personaId == sergio }.libre)
+        assertTrue(seleccion.single { it.personaId == ender }.libre)
         assertFalse(seleccion.single { it.personaId == maria }.libre)
     }
 
