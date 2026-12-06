@@ -51,10 +51,11 @@ fun CenaScreen(
     var dialogoInvitado by remember { mutableStateOf(false) }
     var nombreInvitado by remember { mutableStateOf("") }
 
-    val visibles = vm.seleccion.filter { !it.libre }
+    val visibles = vm.visibles
     val total = vm.totalIncluidos
     val trabajan = visibles.count { it.incluida }
     val libres = vm.seleccion.count { it.libre }
+    val diurnos = vm.seleccion.count { it.turno == "diurno" }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -86,7 +87,11 @@ fun CenaScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "$trabajan trabajan · $libres libres",
+                        if (vm.modoNocturno) {
+                            "Turno nocturno: ${visibles.size}"
+                        } else {
+                            "$trabajan trabajan · $libres libres · $diurnos turno diurno"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }

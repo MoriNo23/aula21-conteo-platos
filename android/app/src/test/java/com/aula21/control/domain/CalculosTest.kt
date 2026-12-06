@@ -14,6 +14,14 @@ import java.time.LocalDateTime
 class CalculosTest {
 
     @Test
+    fun `el modo nocturno empieza a las 5 pm y dura hasta las 5 am`() {
+        assertFalse(esModoNocturno(LocalDateTime.of(2026, 12, 8, 16, 59)))
+        assertTrue(esModoNocturno(LocalDateTime.of(2026, 12, 8, 17, 0)))
+        assertTrue(esModoNocturno(LocalDateTime.of(2026, 12, 9, 4, 59)))
+        assertFalse(esModoNocturno(LocalDateTime.of(2026, 12, 9, 5, 0)))
+    }
+
+    @Test
     fun `madrugada pertenece al dia anterior`() {
         val cierre = LocalDateTime.of(2026, 11, 23, 2, 30)
         assertEquals(LocalDate.of(2026, 11, 22), fechaEfectiva(cierre))

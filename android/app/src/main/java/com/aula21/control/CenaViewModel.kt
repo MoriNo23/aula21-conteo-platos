@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aula21.control.data.CenaSeleccion
+import com.aula21.control.domain.esModoNocturno
 import com.aula21.control.domain.fechaEfectiva
 import com.aula21.control.domain.textoCena
 import java.time.LocalDate
@@ -19,23 +20,33 @@ import kotlinx.coroutines.withContext
 class CenaViewModel(
     application: Application,
     val recursos: Aula21Container = Aula21Container(application),
+    private val ahora: () -> LocalDateTime = { LocalDateTime.now() },
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(application, Aula21Container(application))
 
     private var invitados: List<CenaSeleccion> = emptyList()
 
-    var fecha by mutableStateOf(fechaEfectiva(LocalDateTime.now()))
+    var fecha by mutableStateOf(fechaEfectiva(ahora()))
         private set
     var seleccion by mutableStateOf<List<CenaSeleccion>>(emptyList())
+        private set
+    var modoNocturno by mutableStateOf(esModoNocturno(ahora()))
         private set
     var cargando by mutableStateOf(true)
         private set
     var mensaje by mutableStateOf<String?>(null)
         private set
 
+    val visibles: List<CenaSeleccion>
+        get() = if (modoNocturno) {
+            seleccion.filter { it.turno == "nocturno" }
+        } else {
+            seleccion.filter { !it.libre && it.turno != "diurno" }
+        }
+
     val totalIncluidos: Int
-        get() = seleccion.count { it.incluida && !it.libre }
+        get() = visibles.count { it.incluida }
 
     init {
         recargar()
@@ -47,6 +58,7 @@ class CenaViewModel(
 
     private suspend fun cargar() {
         cargando = true
+        modoNocturno = esModoNocturno(ahora())
         try {
             val lista = recursos.mutex.withLock {
                 withContext(Dispatchers.IO) { recursos.repositorio.cenaSeleccion(fecha) }
@@ -104,7 +116,7 @@ class CenaViewModel(
         }
     }
 
-    fun textoCena(): String = textoCena(fecha, seleccion)
+    fun textoCena(): String = textoCena(fecha, seleccion, modoNocturno)
 
     fun limpiarMensaje() {
         mensaje = null

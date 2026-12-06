@@ -71,4 +71,5 @@ data class CenaSeleccion(
     val incluida: Boolean,
     val registradoEn: LocalDateTime,
     val libre: Boolean = false,
+    val turno: String? = null,
 )

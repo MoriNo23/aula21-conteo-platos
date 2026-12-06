@@ -99,10 +99,8 @@ class CenaSeleccionTest {
 
         val seleccion = repo.cenaSeleccion(lunes)
 
-        assertEquals(19, seleccion.size)
-        assertEquals(12, seleccion.count { it.incluida })
-        val admin = repo.personas().first { it.nombre == "administración" }.id
-        assertTrue(seleccion.none { it.personaId == admin })
+        assertEquals(20, seleccion.size)
+        assertEquals(13, seleccion.count { it.incluida })
     }
 
     @Test
@@ -187,8 +185,8 @@ class CenaSeleccionTest {
 
         val seleccion = repo.cenaSeleccion(domingo)
 
-        assertEquals(19, seleccion.size)
-        assertEquals(18, seleccion.count { it.incluida })
+        assertEquals(20, seleccion.size)
+        assertEquals(19, seleccion.count { it.incluida })
         assertFalse(seleccion.single { it.personaId == ender }.incluida)
 
         repo.marcarTurnoSemana(7, ender, false)
@@ -258,7 +256,7 @@ class CenaSeleccionTest {
         assertEquals(1, migrado.turnoSemana()[7].orEmpty().size)
         val ender = migrado.personas().first { it.nombre == "Ender" }.id
         assertTrue(ender in migrado.turnoSemana()[7].orEmpty())
-        assertEquals(18, migrado.cenaSeleccion(dia).count { it.incluida })
+        assertEquals(19, migrado.cenaSeleccion(dia).count { it.incluida })
     }
 
     @Test
@@ -283,6 +281,40 @@ class CenaSeleccionTest {
 
         assertFalse("Recepcion" in nombres)
         assertTrue(repo.personas().any { it.nombre == "Recepcion" && it.esPseudo })
+    }
+
+    @Test
+    fun `la cena incluye a administracion aunque sea pseudo`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(2)
+
+        val admin = repo.cenaSeleccion(dia).single { it.nombre == "administración" }
+
+        assertTrue(admin.incluida)
+    }
+
+    @Test
+    fun `la cena no muestra a quien tiene turno diurno`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(2)
+
+        val seleccion = repo.cenaSeleccion(dia)
+
+        assertEquals("diurno", seleccion.single { it.nombre == "Sergio" }.turno)
+        assertEquals("nocturno", seleccion.single { it.nombre == "Gressy" }.turno)
+    }
+
+    @Test
+    fun `un turno nocturno en dia libre sigue contado como libre`() {
+        val repo = abrirRepositorio()
+        val dia = fechaDelDia(1)
+        val yelimar = repo.personas().first { it.nombre == "Yelimar" }.id
+
+        repo.marcarTurnoSemana(1, yelimar, true)
+
+        val fila = repo.cenaSeleccion(dia).single { it.personaId == yelimar }
+        assertTrue(fila.libre)
+        assertEquals("nocturno", fila.turno)
     }
 
     @Test

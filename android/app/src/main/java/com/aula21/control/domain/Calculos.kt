@@ -35,6 +35,9 @@ data class LineaRanking(
 fun fechaEfectiva(real: LocalDateTime): LocalDate =
     if (real.hour < 5) real.toLocalDate().minusDays(1) else real.toLocalDate()
 
+/** El turno nocturno de Puerto Ordaz empieza a las 17:00 y termina de madrugada. */
+fun esModoNocturno(ahora: LocalDateTime): Boolean = ahora.hour >= 17 || ahora.hour < 5
+
 fun ranking(lineas: List<LineaConteo>): List<LineaRanking> {
     val ordenadas = lineas
         .filter { it.platos > 0 }
@@ -88,8 +91,17 @@ fun resumenCena(seleccion: List<CenaSeleccion>): ResumenCena = ResumenCena(
     libres = seleccion.count { !it.incluida },
 )
 
-fun textoCena(fecha: LocalDate, seleccion: List<CenaSeleccion>): String {
-    val incluidas = seleccion.filter { it.incluida && !it.libre }
+fun textoCena(
+    fecha: LocalDate,
+    seleccion: List<CenaSeleccion>,
+    modoNocturno: Boolean = false,
+): String {
+    val visibles = if (modoNocturno) {
+        seleccion.filter { it.turno == "nocturno" }
+    } else {
+        seleccion.filter { !it.libre && it.turno != "diurno" }
+    }
+    val incluidas = visibles.filter { it.incluida }
     return buildString {
         append("🍽️ CENA DEL TURNO — AULA 21\n")
         append("🗓️ FECHA: ${formatearFechaTurno(fecha)}\n")

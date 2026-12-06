@@ -14,7 +14,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import android.os.Looper
 import com.aula21.control.data.Repositorio
-import com.aula21.control.domain.fechaEfectiva
 import java.time.LocalDateTime
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,8 +33,7 @@ class CenaViewModelTest {
 
     @Test
     fun `marcar cambia el total y persiste al recargar`() {
-        sembrarTurnoHoy()
-        val vm = CenaViewModel(context)
+        val vm = vmDeManana()
         esperar { !vm.cargando }
         val inicial = vm.totalIncluidos
         assertTrue(inicial > 0)
@@ -46,7 +44,7 @@ class CenaViewModelTest {
         assertEquals(inicial - 1, vm.totalIncluidos)
 
         // Recarga desde disco: una nueva instancia de ViewModel.
-        val vm2 = CenaViewModel(context)
+        val vm2 = vmDeManana()
         esperar { !vm2.cargando }
         assertEquals(inicial - 1, vm2.totalIncluidos)
         assertTrue(vm2.seleccion.single { it.personaId == personaId }.incluida.not())
@@ -70,8 +68,7 @@ class CenaViewModelTest {
 
     @Test
     fun `agregar invitado suma al total y al copy sin persistirlo`() {
-        sembrarTurnoHoy()
-        val vm = CenaViewModel(context)
+        val vm = vmDeManana()
         esperar { !vm.cargando }
         val antes = vm.totalIncluidos
 
@@ -86,8 +83,7 @@ class CenaViewModelTest {
 
     @Test
     fun `un invitado sigue en el total y el copy despues de marcar otra persona`() {
-        sembrarTurnoHoy()
-        val vm = CenaViewModel(context)
+        val vm = vmDeManana()
         esperar { !vm.cargando }
         val antes = vm.totalIncluidos
 
@@ -100,14 +96,48 @@ class CenaViewModelTest {
         assertTrue("Invitado" in vm.textoCena())
     }
 
-    private fun sembrarTurnoHoy() {
-        val dia = fechaEfectiva(LocalDateTime.now())
-        Repositorio(context).use { repo ->
-            repo.personas().filter { it.nombre != "administración" }.forEach {
-                repo.marcarTurno(dia, it.id, true)
-            }
-        }
+    @Test
+    fun `el total de la cena excluye el turno diurno y cuenta a Alexandra`() {
+        val martes = LocalDateTime.of(2026, 12, 8, 10, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { martes }
+        esperar { !vm.cargando }
+
+        assertFalse(vm.modoNocturno)
+        assertFalse(vm.visibles.any { it.nombre == "Sergio" })
+        assertTrue(vm.visibles.any { it.nombre == "administración" })
+        assertEquals(11, vm.totalIncluidos)
     }
+
+    @Test
+    fun `despues de las 5 pm la cena muestra solo el turno nocturno`() {
+        val martesNoche = LocalDateTime.of(2026, 12, 8, 18, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { martesNoche }
+        esperar { !vm.cargando }
+
+        assertTrue(vm.modoNocturno)
+        assertEquals(
+            setOf("Anthony", "Allan", "Carlos", "Gressy", "Yelimar"),
+            vm.visibles.map { it.nombre }.toSet(),
+        )
+        assertEquals(4, vm.totalIncluidos)
+    }
+
+    @Test
+    fun `antes de las 5 pm la cena muestra la lista normal`() {
+        val martesManana = LocalDateTime.of(2026, 12, 8, 10, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { martesManana }
+        esperar { !vm.cargando }
+
+        assertFalse(vm.modoNocturno)
+        assertTrue(vm.visibles.any { it.nombre == "Yelimar" })
+        assertTrue(vm.visibles.any { it.nombre == "administración" })
+        assertFalse(vm.visibles.any { it.nombre == "Majo" })
+    }
+
+    private fun vmDeManana(): CenaViewModel =
+        CenaViewModel(context, Aula21Container(context)) {
+            LocalDateTime.of(2026, 12, 8, 10, 0)
+        }
 
     private fun esperar(condicion: () -> Boolean) {
         val limite = System.nanoTime() + 5_000_000_000L

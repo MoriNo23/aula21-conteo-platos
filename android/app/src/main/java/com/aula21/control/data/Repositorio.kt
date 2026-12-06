@@ -866,6 +866,7 @@ class Repositorio(context: Context) :
     fun cenaSeleccion(fecha: LocalDate): List<CenaSeleccion> {
         sembrarCena(fecha)
         val libres = turnoSemana()[fecha.dayOfWeek.value].orEmpty()
+        val turnos = turnosDelDia(fecha.dayOfWeek.value)
         val lista = mutableListOf<CenaSeleccion>()
         readableDatabase.rawQuery(
             """
@@ -873,10 +874,10 @@ class Repositorio(context: Context) :
             FROM cena_seleccion cs
             JOIN persona p ON p.id = cs.persona_id
             WHERE cs.fecha = ?
-              AND p.es_pseudo = 0
+              AND (p.es_pseudo = 0 OR p.nombre = ?)
             ORDER BY cs.nombre COLLATE NOCASE
             """.trimIndent(),
-            arrayOf(fecha.toString()),
+            arrayOf(fecha.toString(), ReglasCierre.NOMBRE_ADMINISTRACION),
         ).use { c ->
             while (c.moveToNext()) {
                 lista += CenaSeleccion(
@@ -886,6 +887,7 @@ class Repositorio(context: Context) :
                     incluida = c.getInt(3) != 0,
                     registradoEn = LocalDateTime.parse(c.getString(4)),
                     libre = c.getLong(1) in libres,
+                    turno = turnos[c.getLong(1)]?.tipo,
                 )
             }
         }
@@ -932,13 +934,15 @@ class Repositorio(context: Context) :
                 FROM persona p
                 LEFT JOIN turno_semana ts
                   ON ts.persona_id = p.id AND ts.dia_semana = ?
-                WHERE p.estado = ? AND p.es_pseudo = 0
+                WHERE p.estado = ?
+                  AND (p.es_pseudo = 0 OR p.nombre = ?)
                 """.trimIndent(),
                 arrayOf(
                     fecha.toString(),
                     LocalDateTime.now().toString(),
                     fecha.dayOfWeek.value.toString(),
                     ReglasCierre.ESTADO_ACTIVO,
+                    ReglasCierre.NOMBRE_ADMINISTRACION,
                 ),
             )
             db.setTransactionSuccessful()
