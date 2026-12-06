@@ -44,7 +44,9 @@ aula21.db
 
 ## Base de datos
 
-Esquema v13 (las columnas de sincronización se agregaron en v13):
+Esquema v14 (el patrón de días libres sigue al mensaje vigente y los turnos se
+guardan por día en `turno`; Cena oculta el turno diurno y Alexandra cuenta
+aunque sea pseudo):
 
 ```text
 persona(id, nombre UNIQUE, rol, estado, alias, es_pseudo,
@@ -54,6 +56,7 @@ cierre(id, fecha_hora_real, fecha_efectiva, total_platos, encargado, estado,
 cierre_linea(id, cierre_id FK, persona_id, persona_nombre, platos)
 cola_sync(id, entidad, entidad_uuid, operacion, payload, base_rev,
           estado, propuesta_id, intentos, creado_en)
+turno(dia_semana, persona_id, tipo, manual)
 ```
 
 `persona_nombre` se guarda como foto del momento: si luego renombras o

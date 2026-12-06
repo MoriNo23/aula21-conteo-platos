@@ -176,7 +176,7 @@ class MainViewModelTest {
         val persona = vm.personas.first { it.nombre == "María" }
 
         vm.guardarCierre(listOf(LineaConteo(personaId = persona.id, nombre = persona.nombre, platos = 4))) { }
-        esperar { api.llamadasPull == 1 }
+        esperar { api.llamadasPull == 1 && api.pushes.size == 1 }
 
         assertEquals(1, api.llamadasPull)
         assertEquals(1, api.pushes.size)
