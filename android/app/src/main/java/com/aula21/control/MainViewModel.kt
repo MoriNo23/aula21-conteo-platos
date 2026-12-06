@@ -19,6 +19,7 @@ import com.aula21.control.data.ImportadorBaseDatos
 import com.aula21.control.data.Persona
 import com.aula21.control.data.Repositorio
 import com.aula21.control.data.ResultadoSync
+import com.aula21.control.data.TurnoDelDia
 import com.aula21.control.domain.LineaConteo
 import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.fechaEfectiva
@@ -57,6 +58,8 @@ class MainViewModel(
     var importacionPendiente by mutableStateOf<File?>(null)
         private set
     var turnoPorDia by mutableStateOf<Map<Int, Set<Long>>>(emptyMap())
+        private set
+    var turnosPorDia by mutableStateOf<Map<Int, Map<Long, TurnoDelDia>>>(emptyMap())
         private set
     var estadoSync by mutableStateOf(EstadoSync.NADA)
         private set
@@ -301,6 +304,36 @@ class MainViewModel(
                 turnoPorDia = turnos
             } catch (e: Exception) {
                 mensaje = "No se pudo cargar los turnos: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun cargarTurnos() {
+        viewModelScope.launch {
+            try {
+                val turnos = recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        (1..7).associateWith { recursos.repositorio.turnosDelDia(it) }
+                    }
+                }
+                turnosPorDia = turnos
+            } catch (e: Exception) {
+                mensaje = "No se pudo cargar los turnos: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun marcarTurno(dia: Int, personaId: Long, tipo: String?) {
+        viewModelScope.launch {
+            try {
+                recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        recursos.repositorio.marcarTurno(dia, personaId, tipo)
+                    }
+                }
+                cargarTurnos()
+            } catch (e: Exception) {
+                mensaje = "No se pudo guardar el turno: ${e.message ?: "error desconocido"}"
             }
         }
     }

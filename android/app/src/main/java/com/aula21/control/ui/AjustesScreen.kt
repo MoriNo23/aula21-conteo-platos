@@ -59,7 +59,10 @@ fun AjustesScreen(vm: MainViewModel) {
     var url by remember { mutableStateOf(vm.urlServidor) }
     var clave by remember { mutableStateOf(vm.clave) }
     var nombre by remember { mutableStateOf(vm.nombreDispositivo) }
-    LaunchedEffect(Unit) { vm.cargarTurnoSemana() }
+    LaunchedEffect(Unit) {
+        vm.cargarTurnoSemana()
+        vm.cargarTurnos()
+    }
     val selectorImportacion = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -110,7 +113,7 @@ fun AjustesScreen(vm: MainViewModel) {
         item {
             Text(
                 "Marcá quién descansa (libre) cada día. Quien no esté marcado trabaja. " +
-                    "El patrón se repite todas las semanas.",
+                    "El patrón se repite todas las semanas. Tocá D/N para cambiar el turno.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -150,7 +153,33 @@ fun AjustesScreen(vm: MainViewModel) {
                                         checked = persona.id in vm.turnoPorDia[dia].orEmpty(),
                                         onCheckedChange = { vm.marcarTurnoSemana(dia, persona.id, it) },
                                     )
-                                    Text(persona.nombre, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        persona.nombre,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    val turno = vm.turnosPorDia[dia]?.get(persona.id)?.tipo
+                                    TextButton(
+                                        onClick = {
+                                            vm.marcarTurno(
+                                                dia,
+                                                persona.id,
+                                                when (turno) {
+                                                    null -> "diurno"
+                                                    "diurno" -> "nocturno"
+                                                    else -> null
+                                                },
+                                            )
+                                        },
+                                    ) {
+                                        Text(
+                                            when (turno) {
+                                                "diurno" -> "D"
+                                                "nocturno" -> "N"
+                                                else -> "—"
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

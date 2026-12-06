@@ -114,6 +114,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `marcarTurno persiste el tipo y se recarga`() {
+        val vm = MainViewModel(context)
+        esperar { !vm.cargando }
+        val gressy = vm.personas.first { it.nombre == "Gressy" }.id
+
+        vm.marcarTurno(2, gressy, "diurno")
+        esperar { vm.turnosPorDia[2]?.get(gressy)?.manual == true }
+
+        assertEquals("diurno", vm.turnosPorDia[2]?.get(gressy)?.tipo)
+    }
+
+    @Test
     fun `la sincronizacion no corre en el hilo principal`() {
         var enHiloPrincipal = true
         val api = object : SyncApi {
