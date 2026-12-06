@@ -50,22 +50,39 @@ class TextoCenaTest {
     }
 
     @Test
-    fun `el texto de la cena a las 5 pm solo trae nocturnos`() {
+    fun `el texto de la cena a las 5 pm oculta el turno diurno y trae al resto`() {
         val fecha = LocalDate.of(2026, 12, 8)
         val seleccion = listOf(
             CenaSeleccion(fecha, 1, "Sergio", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0), turno = "diurno"),
             CenaSeleccion(fecha, 2, "Yelimar", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0), turno = "nocturno"),
             CenaSeleccion(fecha, 3, "Carlos", incluida = false, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0), libre = true, turno = "nocturno"),
             CenaSeleccion(fecha, 4, "Alexandra", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0)),
+            CenaSeleccion(fecha, 5, "María", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0)),
         )
 
         val texto = textoCena(fecha, seleccion, modoNocturno = true)
 
         assertTrue("Yelimar" in texto)
+        assertTrue("Alexandra" in texto)
+        assertTrue("María" in texto)
         assertFalse("Sergio" in texto)
         assertFalse("Carlos" in texto)
-        assertFalse("Alexandra" in texto)
-        assertTrue("Total para la cena: 1" in texto)
+        assertTrue("Total para la cena: 3" in texto)
+    }
+
+    @Test
+    fun `en la noche se ven los nocturnos libres pero no los demas libres`() {
+        val fecha = LocalDate.of(2026, 12, 8)
+        val seleccion = listOf(
+            CenaSeleccion(fecha, 1, "Carlos", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0), libre = true, turno = "nocturno"),
+            CenaSeleccion(fecha, 2, "Majo", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0), libre = true),
+            CenaSeleccion(fecha, 3, "María", incluida = true, registradoEn = LocalDateTime.of(2026, 12, 8, 8, 0)),
+        )
+
+        assertEquals(
+            listOf("Carlos", "María"),
+            visiblesCena(seleccion, modoNocturno = true).map { it.nombre },
+        )
     }
 
     @Test

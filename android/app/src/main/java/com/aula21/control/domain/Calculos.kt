@@ -91,16 +91,20 @@ fun resumenCena(seleccion: List<CenaSeleccion>): ResumenCena = ResumenCena(
     libres = seleccion.count { !it.incluida },
 )
 
+/** En la noche solo se oculta el turno diurno; los nocturnos se ven aun si libran. */
+fun visiblesCena(seleccion: List<CenaSeleccion>, modoNocturno: Boolean): List<CenaSeleccion> =
+    if (modoNocturno) {
+        seleccion.filter { it.turno != "diurno" && (!it.libre || it.turno == "nocturno") }
+    } else {
+        seleccion.filter { !it.libre && it.turno != "diurno" }
+    }
+
 fun textoCena(
     fecha: LocalDate,
     seleccion: List<CenaSeleccion>,
     modoNocturno: Boolean = false,
 ): String {
-    val visibles = if (modoNocturno) {
-        seleccion.filter { it.turno == "nocturno" || it.personaId < 0 }
-    } else {
-        seleccion.filter { !it.libre && it.turno != "diurno" }
-    }
+    val visibles = visiblesCena(seleccion, modoNocturno)
     val incluidas = visibles.filter { it.incluida }
     return buildString {
         append("🍽️ CENA DEL TURNO — AULA 21\n")

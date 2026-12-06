@@ -10,6 +10,7 @@ import com.aula21.control.data.CenaSeleccion
 import com.aula21.control.domain.esModoNocturno
 import com.aula21.control.domain.fechaEfectiva
 import com.aula21.control.domain.textoCena
+import com.aula21.control.domain.visiblesCena
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
@@ -39,11 +40,7 @@ class CenaViewModel(
         private set
 
     val visibles: List<CenaSeleccion>
-        get() = if (modoNocturno) {
-            seleccion.filter { it.turno == "nocturno" || it.personaId < 0 }
-        } else {
-            seleccion.filter { !it.libre && it.turno != "diurno" }
-        }
+        get() = visiblesCena(seleccion, modoNocturno)
 
     val totalIncluidos: Int
         get() = visibles.count { it.incluida }

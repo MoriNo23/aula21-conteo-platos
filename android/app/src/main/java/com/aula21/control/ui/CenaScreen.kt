@@ -88,7 +88,7 @@ fun CenaScreen(
                     )
                     Text(
                         if (vm.modoNocturno) {
-                            "Turno nocturno: ${visibles.size}"
+                            "Cena de la noche: ${visibles.size}"
                         } else {
                             "$trabajan trabajan · $libres libres · $diurnos turno diurno"
                         },

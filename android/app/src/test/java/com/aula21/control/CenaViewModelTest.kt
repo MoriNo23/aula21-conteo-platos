@@ -136,17 +136,35 @@ class CenaViewModelTest {
     }
 
     @Test
-    fun `despues de las 5 pm la cena muestra solo el turno nocturno`() {
+    fun `despues de las 5 pm la cena oculta el turno diurno y muestra al resto`() {
         val martesNoche = LocalDateTime.of(2026, 12, 8, 18, 0)
         val vm = CenaViewModel(context, Aula21Container(context)) { martesNoche }
         esperar { !vm.cargando }
 
         assertTrue(vm.modoNocturno)
         assertEquals(
-            setOf("Anthony", "Allan", "Carlos", "Gressy", "Yelimar"),
+            setOf(
+                "María", "lyceth", "administración", "Kelly", "Jeremías", "Ender",
+                "Allan", "Carlos", "Anthony", "Gressy", "Margarito", "Yelimar",
+            ),
             vm.visibles.map { it.nombre }.toSet(),
         )
-        assertEquals(4, vm.totalIncluidos)
+        assertEquals(11, vm.totalIncluidos)
+    }
+
+    @Test
+    fun `en la noche la cena incluye mesoneros y caja sin turno`() {
+        val juevesNoche = LocalDateTime.of(2026, 12, 10, 18, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { juevesNoche }
+        esperar { !vm.cargando }
+
+        assertTrue(vm.visibles.any { it.nombre == "María" })
+        assertTrue(vm.visibles.any { it.nombre == "Kelly" })
+        assertTrue(vm.visibles.any { it.nombre == "Majo" })
+        assertFalse(vm.visibles.any { it.nombre == "Sergio" })
+        assertFalse(vm.visibles.any { it.nombre == "Gressy" })
+        assertFalse(vm.visibles.any { it.nombre == "Yovanka" })
+        assertEquals(15, vm.totalIncluidos)
     }
 
     @Test
