@@ -14,6 +14,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
+/** Tipo efectivo de turno de una persona en un día; `manual` marca un override del usuario. */
+data class TurnoDelDia(val personaId: Long, val tipo: String, val manual: Boolean)
+
 class Repositorio(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 14) {
 
@@ -432,6 +435,58 @@ class Repositorio(context: Context) :
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
         }
+    }
+
+    private fun idDePersona(nombre: String): Long? =
+        readableDatabase.rawQuery(
+            "SELECT id FROM persona WHERE nombre = ?",
+            arrayOf(nombre),
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /** Turnos del día ya resueltos: Gressy suple el nocturno si Majo o Alexandra está libre. */
+    fun turnosDelDia(dia: Int): Map<Long, TurnoDelDia> {
+        val resultado = mutableMapOf<Long, TurnoDelDia>()
+        readableDatabase.rawQuery(
+            "SELECT persona_id, tipo, manual FROM turno WHERE dia_semana = ?",
+            arrayOf(dia.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                resultado[id] = TurnoDelDia(id, c.getString(1), c.getInt(2) != 0)
+            }
+        }
+        val libres = turnoSemana()[dia].orEmpty()
+        fun libre(nombre: String): Boolean = idDePersona(nombre) in libres
+        val gressy = idDePersona("Gressy")
+        if (gressy != null && (libre("majo") || libre(ReglasCierre.NOMBRE_ADMINISTRACION))) {
+            val actual = resultado[gressy]
+            if (actual != null && !actual.manual) resultado[gressy] = actual.copy(tipo = "nocturno")
+        }
+        return resultado
+    }
+
+    /** `null` quita el turno; si no, lo graba como override manual. */
+    fun marcarTurno(dia: Int, personaId: Long, tipo: String?) {
+        val db = writableDatabase
+        if (tipo == null) {
+            db.delete(
+                "turno",
+                "dia_semana = ? AND persona_id = ?",
+                arrayOf(dia.toString(), personaId.toString()),
+            )
+            return
+        }
+        db.insertWithOnConflict(
+            "turno",
+            null,
+            ContentValues().apply {
+                put("dia_semana", dia)
+                put("persona_id", personaId)
+                put("tipo", tipo)
+                put("manual", 1)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
     }
 
     fun turnoSemana(): Map<Int, Set<Long>> {
