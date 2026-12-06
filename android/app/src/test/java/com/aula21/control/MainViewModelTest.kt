@@ -67,6 +67,8 @@ class MainViewModelTest {
     fun `la importacion recarga personas y cierres y bloquea una segunda operacion`() {
         val vm = MainViewModel(context)
         esperar { !vm.cargando }
+        vm.cargarTurnoSemana()
+        esperar { vm.turnoPorDia.isNotEmpty() }
         val origen = crearRespaldoV2()
         val uri = Uri.parse("content://aula21.test/respaldo-v2.db")
         shadowOf(context.contentResolver).registerInputStream(uri, origen.inputStream())
@@ -80,6 +82,7 @@ class MainViewModelTest {
         assertEquals("Ana importada", vm.personas.single().nombre)
         assertEquals(9, vm.cierres.single().totalPlatos)
         assertEquals("Base de datos importada", vm.mensaje)
+        assertTrue(vm.turnoPorDia.isEmpty())
     }
 
     @Test
@@ -111,6 +114,20 @@ class MainViewModelTest {
         val vm2 = MainViewModel(context)
         vm2.cargarTurnoSemana()
         esperar { id in vm2.turnoPorDia[1].orEmpty() }
+    }
+
+    @Test
+    fun `marcar libre refresca el turno efectivo de gressy`() {
+        val vm = MainViewModel(context)
+        esperar { !vm.cargando }
+        vm.cargarTurnos()
+        val majo = vm.personas.first { it.nombre == "Majo" }.id
+        val gressy = vm.personas.first { it.nombre == "Gressy" }.id
+        esperar { vm.turnosPorDia[4]?.get(gressy)?.tipo == "diurno" }
+
+        vm.marcarTurnoSemana(4, majo, true)
+
+        esperar { vm.turnosPorDia[4]?.get(gressy)?.tipo == "nocturno" }
     }
 
     @Test

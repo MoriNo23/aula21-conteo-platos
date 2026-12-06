@@ -298,27 +298,33 @@ class MainViewModel(
     fun cargarTurnoSemana() {
         viewModelScope.launch {
             try {
-                val turnos = recursos.mutex.withLock {
-                    withContext(Dispatchers.IO) { recursos.repositorio.turnoSemana() }
-                }
-                turnoPorDia = turnos
+                cargarTurnoSemanaAhora()
             } catch (e: Exception) {
                 mensaje = "No se pudo cargar los turnos: ${e.message ?: "error desconocido"}"
             }
         }
     }
 
+    private suspend fun cargarTurnoSemanaAhora() {
+        turnoPorDia = recursos.mutex.withLock {
+            withContext(Dispatchers.IO) { recursos.repositorio.turnoSemana() }
+        }
+    }
+
     fun cargarTurnos() {
         viewModelScope.launch {
             try {
-                val turnos = recursos.mutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        (1..7).associateWith { recursos.repositorio.turnosDelDia(it) }
-                    }
-                }
-                turnosPorDia = turnos
+                cargarTurnosAhora()
             } catch (e: Exception) {
                 mensaje = "No se pudo cargar los turnos: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    private suspend fun cargarTurnosAhora() {
+        turnosPorDia = recursos.mutex.withLock {
+            withContext(Dispatchers.IO) {
+                (1..7).associateWith { recursos.repositorio.turnosDelDia(it) }
             }
         }
     }
@@ -347,6 +353,7 @@ class MainViewModel(
                     }
                 }
                 cargarTurnoSemana()
+                cargarTurnos()
             } catch (e: Exception) {
                 mensaje = "No se pudo guardar el turno: ${e.message ?: "error desconocido"}"
             }
@@ -444,6 +451,8 @@ class MainViewModel(
                 conteos.clear()
                 try {
                     cargarTodo()
+                    cargarTurnoSemanaAhora()
+                    cargarTurnosAhora()
                     mensaje = "Base de datos importada"
                 } catch (e: Exception) {
                     val detalle = e.message?.takeIf { it.isNotBlank() } ?: "error desconocido"

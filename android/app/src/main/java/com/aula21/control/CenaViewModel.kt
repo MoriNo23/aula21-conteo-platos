@@ -40,7 +40,7 @@ class CenaViewModel(
 
     val visibles: List<CenaSeleccion>
         get() = if (modoNocturno) {
-            seleccion.filter { it.turno == "nocturno" }
+            seleccion.filter { it.turno == "nocturno" || it.personaId < 0 }
         } else {
             seleccion.filter { !it.libre && it.turno != "diurno" }
         }
@@ -58,6 +58,7 @@ class CenaViewModel(
 
     private suspend fun cargar() {
         cargando = true
+        fecha = fechaEfectiva(ahora())
         modoNocturno = esModoNocturno(ahora())
         try {
             val lista = recursos.mutex.withLock {

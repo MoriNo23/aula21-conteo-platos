@@ -97,7 +97,7 @@ fun textoCena(
     modoNocturno: Boolean = false,
 ): String {
     val visibles = if (modoNocturno) {
-        seleccion.filter { it.turno == "nocturno" }
+        seleccion.filter { it.turno == "nocturno" || it.personaId < 0 }
     } else {
         seleccion.filter { !it.libre && it.turno != "diurno" }
     }

@@ -114,7 +114,8 @@ class ImportadorBaseDatos(context: Context) {
                     }
                 }
                 if (versionBase >= 10) {
-                    val faltantes = TABLAS_ACTUAL.filterNot { it in tablas }
+                    val requeridas = if (versionBase >= 14) TABLAS_ACTUAL + "turno" else TABLAS_ACTUAL
+                    val faltantes = requeridas.filterNot { it in tablas }
                     if (faltantes.isNotEmpty()) {
                         throw ImportacionBaseDatosException(
                             "La base de datos v$versionBase no tiene las tablas requeridas: ${faltantes.joinToString()}",

@@ -97,6 +97,33 @@ class CenaViewModelTest {
     }
 
     @Test
+    fun `un invitado sigue visible en modo nocturno`() {
+        val martesNoche = LocalDateTime.of(2026, 12, 8, 18, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { martesNoche }
+        esperar { !vm.cargando }
+        val antes = vm.totalIncluidos
+
+        vm.agregarInvitado("Invitado")
+
+        assertTrue(vm.visibles.any { it.nombre == "Invitado" })
+        assertEquals(antes + 1, vm.totalIncluidos)
+        assertTrue("Invitado" in vm.textoCena())
+    }
+
+    @Test
+    fun `recargar toma la fecha y el modo del reloj actual`() {
+        var ahora = LocalDateTime.of(2026, 12, 8, 10, 0)
+        val vm = CenaViewModel(context, Aula21Container(context)) { ahora }
+        esperar { !vm.cargando }
+        assertEquals(java.time.LocalDate.of(2026, 12, 8), vm.fecha)
+
+        ahora = LocalDateTime.of(2026, 12, 9, 18, 0)
+        vm.recargar()
+
+        esperar { vm.fecha == java.time.LocalDate.of(2026, 12, 9) && vm.modoNocturno }
+    }
+
+    @Test
     fun `el total de la cena excluye el turno diurno y cuenta a Alexandra`() {
         val martes = LocalDateTime.of(2026, 12, 8, 10, 0)
         val vm = CenaViewModel(context, Aula21Container(context)) { martes }

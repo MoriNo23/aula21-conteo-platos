@@ -228,6 +228,25 @@ class ImportadorBaseDatosTest {
     }
 
     @Test
+    fun `rechaza un respaldo v14 sin la tabla turno`() {
+        crearDatosActuales()
+        val origen = archivoTemporal("respaldo-v14-sin-turno.db")
+        repositorio.close()
+        repositorio.archivoBaseDatos().copyTo(origen, overwrite = true)
+        SQLiteDatabase.openOrCreateDatabase(origen, null).use { db ->
+            db.execSQL("DROP TABLE turno")
+            db.execSQL("PRAGMA user_version = 14")
+        }
+        repositorio = Repositorio(context)
+
+        val error = assertThrows(ImportacionBaseDatosException::class.java) {
+            importador.importar(origen, repositorio)
+        }
+
+        assertTrue(error.message.orEmpty().contains("turno"))
+    }
+
+    @Test
     fun `importa un respaldo v13 exportado por la version anterior`() {
         crearDatosActuales()
         val origen = archivoTemporal("respaldo-v13-real.db")
@@ -244,6 +263,8 @@ class ImportadorBaseDatosTest {
 
         assertEquals(14, repositorio.readableDatabase.version)
         assertTrue(contieneTabla(repositorio, "turno"))
+        assertEquals(3, repositorio.cierres().single().totalPlatos)
+        assertEquals("Personal actual", repositorio.cierres().single().lineas.single().nombre)
     }
 
     @Test
