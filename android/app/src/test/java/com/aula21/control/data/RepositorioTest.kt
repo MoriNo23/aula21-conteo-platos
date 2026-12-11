@@ -275,6 +275,58 @@ class RepositorioTest {
         assertEquals(LocalDate.of(2026, 11, 15), repo.cierres().single().fechaEfectiva)
     }
 
+    @Test
+    fun `importarPersonal deja ausentes inactivos sin tocar pseudo ni historial`() {
+        val repo = abrirRepositorio()
+        val maria = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(
+            LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(CierreLinea(maria.id, "María", 9)),
+        )
+
+        repo.importarPersonal(
+            listOf(PersonalImportado("María", "Mesero", "Activo", "", emptyMap(), emptySet()))
+        )
+
+        assertEquals("Activo", repo.personas().first { it.nombre == "María" }.estado)
+        assertEquals("Inactivo", repo.personas().first { it.nombre == "Sergio" }.estado)
+        val pseudo = repo.personas().first { it.esPseudo }
+        assertEquals("Activo", pseudo.estado)
+        assertEquals(1, repo.cierres().size)
+        assertEquals(9, repo.cierres().single().totalPlatos)
+    }
+
+    @Test
+    fun `importarPersonal reemplaza turnos y libres exactos`() {
+        val repo = abrirRepositorio()
+        val sergio = repo.personas().first { it.nombre == "Sergio" }
+
+        repo.importarPersonal(
+            listOf(PersonalImportado("Sergio", "Mesero", "Activo", "", mapOf(1 to "diurno"), setOf(2)))
+        )
+
+        assertEquals("diurno", repo.turnosDelDia(1)[sergio.id]?.tipo)
+        assertFalse(repo.turnosDelDia(2).containsKey(sergio.id))
+        assertTrue(repo.turnoSemana()[2].orEmpty().contains(sergio.id))
+        assertFalse(repo.turnoSemana()[1].orEmpty().contains(sergio.id))
+    }
+
+    @Test
+    fun `vistaPreviaPersonal lista altas y bajas sin escribir`() {
+        val repo = abrirRepositorio()
+        val previa = repo.vistaPreviaPersonal(
+            listOf(
+                PersonalImportado("María", "Mesero", "Activo", "", emptyMap(), emptySet()),
+                PersonalImportado("Persona Nueva", "Cocina", "Activo", "", mapOf(1 to "nocturno"), emptySet()),
+            )
+        )
+
+        assertTrue(previa.altas.contains("Persona Nueva"))
+        assertTrue(previa.bajas.contains("Sergio"))
+        assertFalse(repo.personas().any { it.nombre == "Persona Nueva" })
+        assertEquals("Activo", repo.personas().first { it.nombre == "Sergio" }.estado)
+    }
+
     private fun abrirRepositorio(): Repositorio {
         return Repositorio(context).also { repositorio = it }
     }

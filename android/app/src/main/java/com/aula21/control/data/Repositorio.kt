@@ -1373,6 +1373,236 @@ class Repositorio(context: Context) :
         )
     }
 
+    /** Turnos tal como están guardados (sin la suplencia automática de Gressy). */
+    private fun turnosGuardados(): Map<Int, Map<Long, String>> {
+        val resultado = mutableMapOf<Int, MutableMap<Long, String>>()
+        readableDatabase.rawQuery("SELECT dia_semana, persona_id, tipo FROM turno", null).use { c ->
+            while (c.moveToNext()) {
+                resultado.getOrPut(c.getInt(0)) { mutableMapOf() }[c.getLong(1)] = c.getString(2)
+            }
+        }
+        return resultado
+    }
+
+    private fun validarFilasPersonal(filas: List<PersonalImportado>) {
+        val vistos = HashSet<String>()
+        for (fila in filas) {
+            val nombre = fila.nombre.trim()
+            require(nombre.isNotBlank()) { "El personal importado tiene un nombre vacío" }
+            require(fila.nombre.lowercase() != ReglasCierre.NOMBRE_ADMINISTRACION) {
+                "'${fila.nombre}' es interna y no se importa"
+            }
+            require(vistos.add(nombre.lowercase())) { "Nombre duplicado en el archivo: '$nombre'" }
+            require(fila.rol in ReglasCierre.ROLES) { "Rol inválido para '$nombre': '${fila.rol}'" }
+            require(fila.estado in ReglasCierre.ESTADOS) { "Estado inválido para '$nombre': '${fila.estado}'" }
+            require(fila.turnos.keys.all { it in 1..7 } && fila.turnos.values.all { it in setOf("diurno", "nocturno") }) {
+                "Turno inválido para '$nombre'"
+            }
+            require(fila.libres.all { it in 1..7 }) { "Día libre inválido para '$nombre'" }
+            require(fila.estado == ReglasCierre.ESTADO_ACTIVO || (fila.turnos.isEmpty() && fila.libres.isEmpty())) {
+                "La persona no activa '$nombre' trae turno o días libres"
+            }
+        }
+    }
+
+    /**
+     * Calcula qué cambiaría importar [filas] (la nómina completa del archivo)
+     * sin escribir nada. Quien no esté en el archivo y no sea pseudo sale como baja.
+     */
+    fun vistaPreviaPersonal(filas: List<PersonalImportado>): VistaPreviaPersonal {
+        validarFilasPersonal(filas)
+        val existentes = personas().associateBy { it.nombre.lowercase() }
+        val enArchivo = filas.mapTo(HashSet()) { it.nombre.lowercase() }
+        val libresPorDia = turnoSemana()
+        val turnosPorDia = turnosGuardados()
+        val dias = listOf("lun", "mar", "mie", "jue", "vie", "sab", "dom")
+
+        val altas = mutableListOf<String>()
+        val cambios = mutableListOf<String>()
+        val detalleTurnos = mutableListOf<String>()
+        val detalleLibres = mutableListOf<String>()
+        var sinCambios = 0
+
+        for (fila in filas) {
+            val actual = existentes[fila.nombre.lowercase()]
+            val libresActuales = if (actual == null) {
+                emptySet()
+            } else {
+                (1..7).filterTo(HashSet()) { dia -> actual.id in libresPorDia[dia].orEmpty() }
+            }
+            val turnosActuales = if (actual == null) {
+                emptyMap()
+            } else {
+                (1..7).mapNotNull { dia -> turnosPorDia[dia]?.get(actual.id)?.let { dia to it } }.toMap()
+            }
+            val cambiaPersona = actual != null &&
+                (actual.rol != fila.rol || actual.estado != fila.estado || actual.alias != fila.alias)
+            val cambiaTurnos = turnosActuales != fila.turnos
+            val cambiaLibres = libresActuales != fila.libres
+            if (actual == null) {
+                altas += fila.nombre
+            } else if (!cambiaPersona && !cambiaTurnos && !cambiaLibres) {
+                sinCambios++
+            } else {
+                cambios += fila.nombre
+            }
+            if (cambiaTurnos) {
+                detalleTurnos += fila.turnos.entries.sortedBy { it.key }
+                    .joinToString(", ", prefix = "${fila.nombre}: ") { (dia, tipo) -> "${dias[dia - 1]} $tipo" }
+                    .takeIf { fila.turnos.isNotEmpty() } ?: "${fila.nombre}: sin turno"
+            }
+            if (cambiaLibres) {
+                detalleLibres += fila.libres.sorted()
+                    .joinToString(", ", prefix = "${fila.nombre}: libra ") { dias[it - 1] }
+                    .takeIf { fila.libres.isNotEmpty() } ?: "${fila.nombre}: no libra ningún día"
+            }
+        }
+        val bajas = existentes.values
+            .filter { !it.esPseudo && it.nombre.lowercase() !in enArchivo && it.estado != ReglasCierre.ESTADO_INACTIVO }
+            .map { it.nombre }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        return VistaPreviaPersonal(
+            altas = altas.sortedWith(String.CASE_INSENSITIVE_ORDER),
+            cambios = cambios.sortedWith(String.CASE_INSENSITIVE_ORDER),
+            bajas = bajas,
+            detalleTurnos = detalleTurnos,
+            detalleLibres = detalleLibres,
+            sinCambios = sinCambios,
+        )
+    }
+
+    /**
+     * Aplica la nómina completa del archivo en una sola transacción: upsert de
+     * personas, reemplazo exacto de turnos y días libres, baja por ausencia y
+     * borrado de cenas futuras de las personas tocadas. Solo encola sync para
+     * personas insertadas o con rol/estado/alias distinto.
+     */
+    fun importarPersonal(filas: List<PersonalImportado>) {
+        validarFilasPersonal(filas)
+        val existentes = personas().associateBy { it.nombre.lowercase() }
+        val enArchivo = filas.mapTo(HashSet()) { it.nombre.lowercase() }
+        val libresPorDia = turnoSemana()
+        val turnosPorDia = turnosGuardados()
+        val db = writableDatabase
+        val desde = fechaEfectiva(LocalDateTime.now()).toString()
+        val tocados = HashSet<Long>()
+
+        db.beginTransaction()
+        try {
+            for (fila in filas) {
+                val actual = existentes[fila.nombre.lowercase()]
+                val id: Long
+                if (actual == null) {
+                    val uuid = UUID.randomUUID().toString()
+                    id = db.insertOrThrow(
+                        "persona",
+                        null,
+                        ContentValues().apply {
+                            put("nombre", fila.nombre.trim())
+                            put("rol", fila.rol)
+                            put("estado", fila.estado)
+                            put("alias", fila.alias.trim())
+                            put("es_pseudo", 0)
+                            put("uuid", uuid)
+                        },
+                    )
+                    encolarEn(
+                        db, "persona", uuid, "guardar",
+                        Payloads.persona(uuid, null, false, Payloads.datosPersona(
+                            Persona(id = id, nombre = fila.nombre.trim(), rol = fila.rol, estado = fila.estado, alias = fila.alias.trim(), uuid = uuid)
+                        )),
+                        null,
+                    )
+                    tocados += id
+                } else {
+                    id = actual.id
+                    val libresActuales = (1..7).filterTo(HashSet()) { dia -> actual.id in libresPorDia[dia].orEmpty() }
+                    val turnosActuales = (1..7).mapNotNull { dia -> turnosPorDia[dia]?.get(actual.id)?.let { dia to it } }.toMap()
+                    val cambiaPersona = actual.rol != fila.rol || actual.estado != fila.estado || actual.alias != fila.alias
+                    if (cambiaPersona) {
+                        db.update(
+                            "persona",
+                            ContentValues().apply {
+                                put("rol", fila.rol)
+                                put("estado", fila.estado)
+                                put("alias", fila.alias.trim())
+                            },
+                            "id = ?",
+                            arrayOf(actual.id.toString()),
+                        )
+                        val uuid = uuidDe(db, "persona", actual.id)
+                        encolarEn(
+                            db, "persona", uuid, "guardar",
+                            Payloads.persona(uuid, actual.rev.takeIf { it > 0 }, false, Payloads.datosPersona(
+                                actual.copy(rol = fila.rol, estado = fila.estado, alias = fila.alias.trim())
+                            )),
+                            actual.rev.takeIf { it > 0 },
+                        )
+                    }
+                    if (cambiaPersona || turnosActuales != fila.turnos || libresActuales != fila.libres) tocados += id
+                }
+                db.delete("turno", "persona_id = ?", arrayOf(id.toString()))
+                for ((dia, tipo) in fila.turnos) {
+                    db.insertWithOnConflict(
+                        "turno",
+                        null,
+                        ContentValues().apply {
+                            put("dia_semana", dia)
+                            put("persona_id", id)
+                            put("tipo", tipo)
+                            put("manual", 0)
+                        },
+                        SQLiteDatabase.CONFLICT_REPLACE,
+                    )
+                }
+                db.delete("turno_semana", "persona_id = ?", arrayOf(id.toString()))
+                for (dia in fila.libres) {
+                    db.insertWithOnConflict(
+                        "turno_semana",
+                        null,
+                        ContentValues().apply {
+                            put("dia_semana", dia)
+                            put("persona_id", id)
+                        },
+                        SQLiteDatabase.CONFLICT_REPLACE,
+                    )
+                }
+            }
+            for (persona in existentes.values) {
+                if (persona.esPseudo || persona.nombre.lowercase() in enArchivo) continue
+                if (persona.estado != ReglasCierre.ESTADO_INACTIVO) {
+                    db.execSQL(
+                        "UPDATE persona SET estado = ? WHERE id = ?",
+                        arrayOf(ReglasCierre.ESTADO_INACTIVO, persona.id.toString()),
+                    )
+                    val uuid = uuidDe(db, "persona", persona.id)
+                    if (uuid.isNotBlank()) {
+                        encolarEn(
+                            db, "persona", uuid, "guardar",
+                            Payloads.persona(uuid, persona.rev.takeIf { it > 0 }, false, Payloads.datosPersona(
+                                persona.copy(estado = ReglasCierre.ESTADO_INACTIVO)
+                            )),
+                            persona.rev.takeIf { it > 0 },
+                        )
+                    }
+                    tocados += persona.id
+                }
+                db.delete("turno", "persona_id = ?", arrayOf(persona.id.toString()))
+                db.delete("turno_semana", "persona_id = ?", arrayOf(persona.id.toString()))
+            }
+            for (id in tocados) {
+                db.delete(
+                    "cena_seleccion",
+                    "persona_id = ? AND fecha >= ?",
+                    arrayOf(id.toString(), desde),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun archivoBaseDatos(): File = appContext.getDatabasePath("aula21.db")
 
     fun cierres(): List<Cierre> {
