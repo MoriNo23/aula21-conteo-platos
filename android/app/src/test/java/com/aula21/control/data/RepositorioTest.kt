@@ -43,14 +43,49 @@ class RepositorioTest {
             repo.turnoSemana()[dia].orEmpty().mapNotNull { nombres[it] }.toSet()
         }
 
-        assertEquals(14, repo.readableDatabase.version)
-        assertEquals(setOf("Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"), porDia[1])
+        assertEquals(15, repo.readableDatabase.version)
+        assertEquals(setOf("Jeremías", "Sergio", "Jesús", "Ali", "Margarito", "Yelimar"), porDia[1])
         assertEquals(setOf("jexciel", "Yesmar", "Jesús", "Carlos", "Majo", "René", "Yovanka"), porDia[2])
         assertEquals(setOf("María", "Kelly", "Ender", "René", "Anthony", "Gressy"), porDia[3])
         assertTrue(porDia[4]!!.isEmpty())
         assertTrue(porDia[5]!!.isEmpty())
         assertTrue(porDia[6]!!.isEmpty())
         assertEquals(setOf("Ender"), porDia[7])
+    }
+
+    @Test
+    fun `la migracion v14 a v15 pasa Allan y lyceth a inactivo conservando cierres`() {
+        val anterior = abrirRepositorio()
+        val maria = anterior.personas().first { it.nombre == "María" }
+        // La semilla nueva ya no los trae: se insertan como en una base v14 real.
+        anterior.guardarPersona(Persona(nombre = "Allan", rol = "Cocina", estado = "Activo"))
+        anterior.guardarPersona(Persona(nombre = "lyceth", rol = "Mesero", estado = "Activo", alias = "Liseth"))
+        val allanId = anterior.personas().first { it.nombre == "Allan" }.id
+        anterior.writableDatabase.execSQL(
+            "INSERT INTO turno (dia_semana, persona_id, tipo, manual) VALUES (1, ?, 'nocturno', 0)",
+            arrayOf(allanId.toString()),
+        )
+        anterior.writableDatabase.execSQL(
+            "INSERT INTO turno_semana (dia_semana, persona_id) VALUES (1, ?)",
+            arrayOf(allanId.toString()),
+        )
+        anterior.guardarCierre(
+            LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(CierreLinea(maria.id, "María", 9)),
+        )
+        anterior.writableDatabase.execSQL("PRAGMA user_version = 14")
+        anterior.close()
+        repositorio = null
+
+        val repo = abrirRepositorio()
+
+        assertEquals(15, repo.readableDatabase.version)
+        assertEquals("Inactivo", repo.personas().first { it.nombre == "Allan" }.estado)
+        assertEquals("Inactivo", repo.personas().first { it.nombre.equals("lyceth", true) }.estado)
+        assertFalse(repo.turnosDelDia(1).containsKey(allanId))
+        assertFalse(repo.turnoSemana()[1].orEmpty().contains(allanId))
+        assertEquals(1, repo.cierres().size)
+        assertEquals(9, repo.cierres().single().totalPlatos)
     }
 
     @Test
@@ -72,7 +107,7 @@ class RepositorioTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(15, repo.readableDatabase.version)
         assertEquals(1, repo.cierres().size)
         assertEquals(9, repo.cierres().single().totalPlatos)
         assertEquals("María", repo.cierres().single().lineas.single().nombre)
@@ -96,7 +131,7 @@ class RepositorioTest {
         assertEquals((1..7).associateWith { "diurno" }, tiposDe("Ali"))
         assertEquals((1..7).associateWith { "diurno" }, tiposDe("René"))
         assertEquals((1..7).associateWith { "diurno" }, tiposDe("Gressy"))
-        for (nombre in listOf("Yelimar", "Anthony", "Allan", "Carlos")) {
+        for (nombre in listOf("Yelimar", "Anthony", "Carlos")) {
             assertEquals((1..7).associateWith { "nocturno" }, tiposDe(nombre))
         }
     }
@@ -108,7 +143,7 @@ class RepositorioTest {
         val repo = abrirRepositorio()
         val cierres = repo.cierres()
 
-        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(15, repo.readableDatabase.version)
         assertEquals(1, cierres.size)
         assertEquals(LocalDateTime.of(2026, 11, 22, 18, 30), cierres.single().fechaHoraReal)
         assertEquals(LocalDate.of(2026, 11, 22), cierres.single().fechaEfectiva)
@@ -157,7 +192,7 @@ class RepositorioTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(15, repo.readableDatabase.version)
         assertFalse(columnas(repo, "cierre").contains("sincronizado"))
         assertEquals(2, filas(repo, "cierre_linea"))
         assertEquals(1, filas(repo, "cierre_auditoria"))
@@ -700,7 +735,7 @@ class RepositorioTest {
 
         val repo = abrirRepositorio()
 
-        assertEquals(14, repo.readableDatabase.version)
+        assertEquals(15, repo.readableDatabase.version)
         val cierre = repo.cierres().single()
         assertEquals(9, cierre.totalPlatos)
         assertEquals("Ana", cierre.lineas.single().nombre)

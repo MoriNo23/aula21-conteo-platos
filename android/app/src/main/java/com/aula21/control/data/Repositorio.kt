@@ -18,7 +18,7 @@ import java.util.UUID
 data class TurnoDelDia(val personaId: Long, val tipo: String, val manual: Boolean)
 
 class Repositorio(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 14) {
+    SQLiteOpenHelper(context.applicationContext, "aula21.db", null, 15) {
 
     private val appContext = context.applicationContext
 
@@ -216,6 +216,58 @@ class Repositorio(context: Context) :
             sembrarDiasLibres(db)
             sembrarTurnos(db)
         }
+        if (oldVersion < 15) {
+            // Allan y lyceth renunciaron: quedan Inactivo, sin turnos ni libres,
+            // y el cambio se encola para que la sincronización no los reactive.
+            val afectados = mutableListOf<Persona>()
+            db.rawQuery(
+                "SELECT id, nombre, rol, estado, alias, es_pseudo, uuid, rev, actualizado_en, borrado FROM persona " +
+                    "WHERE (nombre = ? COLLATE NOCASE OR nombre = ? COLLATE NOCASE) AND es_pseudo = 0 AND borrado = 0",
+                arrayOf("Allan", "lyceth"),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    afectados += Persona(
+                        id = c.getLong(0),
+                        nombre = c.getString(1),
+                        rol = c.getString(2),
+                        estado = c.getString(3),
+                        alias = c.getString(4),
+                        esPseudo = c.getInt(5) != 0,
+                        uuid = c.getString(6) ?: "",
+                        rev = c.getInt(7),
+                        actualizadoEn = c.getString(8),
+                        borrado = c.getInt(9) != 0,
+                    )
+                }
+            }
+            val desde = fechaEfectiva(LocalDateTime.now()).toString()
+            for (persona in afectados) {
+                if (persona.estado != ReglasCierre.ESTADO_INACTIVO) {
+                    db.execSQL(
+                        "UPDATE persona SET estado = ? WHERE id = ?",
+                        arrayOf(ReglasCierre.ESTADO_INACTIVO, persona.id.toString()),
+                    )
+                    if (persona.uuid.isNotBlank()) {
+                        val inactiva = persona.copy(estado = ReglasCierre.ESTADO_INACTIVO)
+                        encolarEn(
+                            db, "persona", persona.uuid, "guardar",
+                            Payloads.persona(
+                                persona.uuid, persona.rev.takeIf { it > 0 }, false,
+                                Payloads.datosPersona(inactiva),
+                            ),
+                            persona.rev.takeIf { it > 0 },
+                        )
+                    }
+                }
+                db.delete("turno", "persona_id = ?", arrayOf(persona.id.toString()))
+                db.delete("turno_semana", "persona_id = ?", arrayOf(persona.id.toString()))
+                db.delete(
+                    "cena_seleccion",
+                    "persona_id = ? AND fecha >= ?",
+                    arrayOf(persona.id.toString(), desde),
+                )
+            }
+        }
     }
 
     /**
@@ -344,7 +396,7 @@ class Repositorio(context: Context) :
 
     private fun sembrarDiasLibres(db: SQLiteDatabase) {
         val patron = mapOf(
-            1 to listOf("Jeremías", "Sergio", "Jesús", "Ali", "Allan", "Margarito", "Yelimar"),
+            1 to listOf("Jeremías", "Sergio", "Jesús", "Ali", "Margarito", "Yelimar"),
             2 to listOf("jexciel", "Yesmar", "Jesús", "Carlos", "Majo", "René", "Yovanka"),
             3 to listOf("María", "Kelly", "Ender", "René", "Anthony", "Gressy"),
             4 to emptyList(),
@@ -406,7 +458,7 @@ class Repositorio(context: Context) :
             6 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
             7 to listOf("Sergio", "Gressy", "Ali", "René", "Yovanka"),
         )
-        val nocturnos = (1..7).associateWith { listOf("Yelimar", "Anthony", "Allan", "Carlos") }
+        val nocturnos = (1..7).associateWith { listOf("Yelimar", "Anthony", "Carlos") }
         db.beginTransaction()
         try {
             for ((dia, nombres) in diurnos) insertarTurnos(db, dia, "diurno", nombres)
@@ -1399,7 +1451,6 @@ class Repositorio(context: Context) :
     private fun sembrarPersonal(db: SQLiteDatabase) {
         val personal = listOf(
             Triple("María", "Mesero", ""),
-            Triple("lyceth", "Mesero", "Liseth"),
             Triple("Sergio", "Mesero", ""),
             Triple("administración", "Mesero", ""),
             Triple("Kelly", "Mesero", "Kely"),
@@ -1409,7 +1460,6 @@ class Repositorio(context: Context) :
             Triple("Jesús", "Barra", ""),
             Triple("Ender", "Barra", ""),
             Triple("Ali", "Cocina", ""),
-            Triple("Allan", "Cocina", ""),
             Triple("Carlos", "Cocina", ""),
             Triple("René", "Cocina", ""),
             Triple("Anthony", "Cocina", ""),
