@@ -327,6 +327,78 @@ class RepositorioTest {
         assertEquals("Activo", repo.personas().first { it.nombre == "Sergio" }.estado)
     }
 
+    @Test
+    fun `reimportar el conteo exportado no aplica cambios ni encola`() {
+        val repo = abrirRepositorio()
+        val maria = repo.personas().first { it.nombre == "María" }
+        repo.guardarCierre(
+            LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(CierreLinea(maria.id, "María", 5)),
+        )
+        repo.cambiosPendientes().forEach { repo.borrarCambio(it.id) } // como ya sincronizado
+
+        val leidos = ImportadorConteo.leer(ImportadorConteo.exportar(repo.cierres()) { id ->
+            repo.personas().firstOrNull { it.id == id }?.uuid
+        })
+        val previa = repo.vistaPreviaConteo(leidos.cierres)
+
+        assertTrue(previa.errores.isEmpty())
+        assertEquals(1, previa.sinCambios)
+        assertEquals(0, repo.importarCierres(leidos.cierres))
+        assertTrue(repo.cambiosPendientes().isEmpty())
+    }
+
+    @Test
+    fun `importarConteos reemplaza con auditoria y no borra ausentes`() {
+        val repo = abrirRepositorio()
+        val maria = repo.personas().first { it.nombre == "María" }
+        val beto = repo.personas().first { it.nombre == "Sergio" }
+        repo.guardarCierre(
+            LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(CierreLinea(maria.id, "María", 5)),
+        )
+        val otroId = repo.guardarCierre(
+            LocalDateTime.of(2026, 11, 21, 18, 30),
+            listOf(CierreLinea(beto.id, "Sergio", 3)),
+            fechaTurno = LocalDate.of(2026, 11, 21),
+        )
+        val original = repo.cierres().first { it.fechaEfectiva == LocalDate.of(2026, 11, 22) }
+        val corregido = CierreImportado(
+            uuid = original.uuid,
+            fechaHoraReal = original.fechaHoraReal,
+            fechaEfectiva = original.fechaEfectiva,
+            encargado = original.encargado,
+            estado = "corregido",
+            lineas = listOf(LineaImportada("María", 8, maria.uuid)),
+        )
+
+        assertEquals(1, repo.importarCierres(listOf(corregido)))
+
+        val actualizado = repo.cierres().first { it.id == original.id }
+        assertEquals(8, actualizado.totalPlatos)
+        assertEquals("corregido", actualizado.estado)
+        assertEquals(5, repo.auditoriaCierre(original.id).single().valorAnterior)
+        assertTrue(repo.cierres().any { it.id == otroId })
+    }
+
+    @Test
+    fun `persona desconocida en el conteo es error en la previa`() {
+        val repo = abrirRepositorio()
+        val fantasma = CierreImportado(
+            uuid = null,
+            fechaHoraReal = LocalDateTime.of(2026, 11, 22, 18, 30),
+            fechaEfectiva = LocalDate.of(2026, 11, 22),
+            encargado = "turno",
+            estado = "contado",
+            lineas = listOf(LineaImportada("Fantasma", 3, null)),
+        )
+
+        val previa = repo.vistaPreviaConteo(listOf(fantasma))
+
+        assertTrue(previa.errores.any { it.contains("Fantasma") })
+        assertTrue(runCatching { repo.importarCierres(listOf(fantasma)) }.isFailure)
+    }
+
     private fun abrirRepositorio(): Repositorio {
         return Repositorio(context).also { repositorio = it }
     }

@@ -1603,6 +1603,262 @@ class Repositorio(context: Context) :
         }
     }
 
+    private data class CierreGuardado(
+        val id: Long,
+        val uuid: String,
+        val rev: Int,
+        val fechaHoraReal: LocalDateTime,
+        val fechaEfectiva: LocalDate,
+        val encargado: String,
+        val estado: String,
+        val lineas: List<CierreLinea>,
+    )
+
+    private fun personaDesdeCursor(c: Cursor): Persona = Persona(
+        id = c.getLong(0),
+        nombre = c.getString(1),
+        rol = c.getString(2),
+        estado = c.getString(3),
+        alias = c.getString(4),
+        esPseudo = c.getInt(5) != 0,
+        uuid = c.getString(6) ?: "",
+        rev = c.getInt(7),
+        actualizadoEn = c.getString(8),
+        borrado = c.getInt(9) != 0,
+    )
+
+    private fun buscarPersonaImportacion(db: SQLiteDatabase, uuidPersona: String?, nombre: String): Persona? {
+        val columnas = "id, nombre, rol, estado, alias, es_pseudo, uuid, rev, actualizado_en, borrado"
+        if (!uuidPersona.isNullOrBlank()) {
+            db.rawQuery(
+                "SELECT $columnas FROM persona WHERE uuid = ? AND borrado = 0",
+                arrayOf(uuidPersona),
+            ).use { c -> if (c.moveToFirst()) return personaDesdeCursor(c) }
+        }
+        db.rawQuery(
+            "SELECT $columnas FROM persona WHERE nombre = ? COLLATE NOCASE AND borrado = 0",
+            arrayOf(nombre.trim()),
+        ).use { c -> if (c.moveToFirst()) return personaDesdeCursor(c) }
+        return null
+    }
+
+    private fun cierreGuardado(db: SQLiteDatabase, id: Long): CierreGuardado? {
+        db.rawQuery(
+            "SELECT uuid, rev, fecha_hora_real, fecha_efectiva, encargado, estado FROM cierre WHERE id = ?",
+            arrayOf(id.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return CierreGuardado(
+                id = id,
+                uuid = c.getString(0) ?: "",
+                rev = c.getInt(1),
+                fechaHoraReal = LocalDateTime.parse(c.getString(2)),
+                fechaEfectiva = LocalDate.parse(c.getString(3)),
+                encargado = c.getString(4),
+                estado = c.getString(5),
+                lineas = leerLineas(db, id),
+            )
+        }
+    }
+
+    /** Empareja un cierre del archivo con uno guardado; devuelve el guardado o el error. */
+    private fun emparejarCierre(db: SQLiteDatabase, cierre: CierreImportado): Pair<CierreGuardado?, String?> {
+        val uuid = cierre.uuid?.trim().takeUnless { it.isNullOrEmpty() }
+        if (uuid != null) {
+            db.rawQuery(
+                "SELECT id, borrado FROM cierre WHERE uuid = ?",
+                arrayOf(uuid),
+            ).use { c ->
+                if (!c.moveToFirst()) return null to null
+                if (c.getInt(1) != 0) {
+                    return null to "El cierre $uuid está borrado en este teléfono: exportá el conteo de nuevo"
+                }
+                return cierreGuardado(db, c.getLong(0)) to null
+            }
+        }
+        val ids = mutableListOf<Long>()
+        db.rawQuery(
+            "SELECT id FROM cierre WHERE borrado = 0 AND fecha_hora_real = ? AND fecha_efectiva = ?",
+            arrayOf(cierre.fechaHoraReal.toString(), cierre.fechaEfectiva.toString()),
+        ).use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+        return when (ids.size) {
+            0 -> null to null
+            1 -> cierreGuardado(db, ids.single()) to null
+            else -> null to "Hay varios cierres con la misma fecha y hora: agregá el uuid_cierre para distinguirlos"
+        }
+    }
+
+    private fun mismoCierre(
+        guardado: CierreGuardado,
+        cierre: CierreImportado,
+        resueltas: List<Pair<Persona, Int>>,
+    ): Boolean {
+        if (guardado.fechaHoraReal != cierre.fechaHoraReal || guardado.fechaEfectiva != cierre.fechaEfectiva) return false
+        if (guardado.encargado != cierre.encargado || guardado.estado != cierre.estado) return false
+        val actuales = guardado.lineas.map { it.personaId to it.platos }.toMap()
+        val nuevas = resueltas.map { (persona, platos) -> persona.id to platos }.toMap()
+        return actuales.size == guardado.lineas.size && actuales == nuevas
+    }
+
+    /**
+     * Calcula qué cambiaría importar [cierres] sin escribir nada: resuelve
+     * personas (uuid primero, nombre después) y empareja cada cierre.
+     */
+    fun vistaPreviaConteo(cierres: List<CierreImportado>): VistaPreviaConteo {
+        val db = readableDatabase
+        val errores = mutableListOf<String>()
+        val advertencias = mutableListOf<String>()
+        val nuevos = mutableListOf<String>()
+        val reemplazos = mutableListOf<String>()
+        var sinCambios = 0
+        val uuidsVistos = HashSet<String>()
+        val personasPorNombre = HashSet<String>()
+
+        for (cierre in cierres) {
+            val etiqueta = "${cierre.fechaEfectiva} · ${cierre.lineas.sumOf { it.platos }} platos"
+            val uuid = cierre.uuid?.trim().takeUnless { it.isNullOrEmpty() }
+            if (uuid != null && !uuidsVistos.add(uuid)) {
+                errores += "uuid_cierre duplicado en el archivo: $uuid"
+                continue
+            }
+            val erroresAntes = errores.size
+            val resueltas = mutableListOf<Pair<Persona, Int>>()
+            val idsResueltos = HashSet<Long>()
+            for (linea in cierre.lineas) {
+                val persona = buscarPersonaImportacion(db, linea.uuidPersona, linea.persona)
+                if (persona == null) {
+                    errores += "Persona desconocida: '${linea.persona}' en el cierre del $etiqueta"
+                    continue
+                }
+                if (!idsResueltos.add(persona.id)) {
+                    errores += "Persona duplicada al resolver: '${linea.persona}' en el cierre del $etiqueta"
+                    continue
+                }
+                if (linea.uuidPersona.isNullOrBlank() && personasPorNombre.add(persona.nombre.lowercase())) {
+                    advertencias += "'${persona.nombre}' se resolvió por nombre (sin uuid_persona)"
+                }
+                resueltas += persona to linea.platos
+            }
+            val (guardado, errorEmparejar) = emparejarCierre(db, cierre)
+            if (errorEmparejar != null) errores += errorEmparejar
+            if (errores.size != erroresAntes || errorEmparejar != null) continue
+            when {
+                guardado == null -> nuevos += etiqueta
+                mismoCierre(guardado, cierre, resueltas) -> sinCambios++
+                else -> reemplazos += etiqueta
+            }
+        }
+        return VistaPreviaConteo(nuevos, reemplazos, sinCambios, errores, advertencias.distinct())
+    }
+
+    /**
+     * Aplica los cierres del archivo en una sola transacción: inserta los nuevos
+     * y reemplaza las líneas de los existentes con auditoría, encolando solo los
+     * que cambian. Los cierres ausentes del archivo no se tocan.
+     */
+    fun importarCierres(cierres: List<CierreImportado>): Int {
+        val previa = vistaPreviaConteo(cierres)
+        require(previa.errores.isEmpty()) { previa.errores.joinToString("\n") }
+        val db = writableDatabase
+        var aplicados = 0
+        db.beginTransaction()
+        try {
+            for (cierre in cierres) {
+                val resueltas = cierre.lineas.map { linea ->
+                    val persona = buscarPersonaImportacion(db, linea.uuidPersona, linea.persona)
+                        ?: throw IllegalArgumentException("Persona desconocida: '${linea.persona}'")
+                    persona to linea.platos
+                }
+                val (guardado, errorEmparejar) = emparejarCierre(db, cierre)
+                if (errorEmparejar != null) throw IllegalArgumentException(errorEmparejar)
+                if (guardado != null && mismoCierre(guardado, cierre, resueltas)) continue
+
+                val total = resueltas.sumOf { it.second }
+                val lineasNuevas = resueltas.map { (persona, platos) -> CierreLinea(persona.id, persona.nombre, platos) }
+                val uuidFinal = guardado?.uuid?.takeIf { it.isNotBlank() }
+                    ?: cierre.uuid?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: UUID.randomUUID().toString()
+                val idCierre: Long
+                val revBase: Int
+                if (guardado != null) {
+                    registrarAuditoria(db, guardado.id, LocalDateTime.now())
+                    db.update(
+                        "cierre",
+                        ContentValues().apply {
+                            put("fecha_hora_real", cierre.fechaHoraReal.toString())
+                            put("fecha_efectiva", cierre.fechaEfectiva.toString())
+                            put("total_platos", total)
+                            put("encargado", cierre.encargado)
+                            put("estado", cierre.estado)
+                        },
+                        "id = ?",
+                        arrayOf(guardado.id.toString()),
+                    )
+                    db.delete("cierre_linea", "cierre_id = ?", arrayOf(guardado.id.toString()))
+                    idCierre = guardado.id
+                    revBase = guardado.rev
+                } else {
+                    idCierre = db.insertOrThrow(
+                        "cierre",
+                        null,
+                        ContentValues().apply {
+                            put("fecha_hora_real", cierre.fechaHoraReal.toString())
+                            put("fecha_efectiva", cierre.fechaEfectiva.toString())
+                            put("total_platos", total)
+                            put("encargado", cierre.encargado)
+                            put("estado", cierre.estado)
+                            put("uuid", uuidFinal)
+                        },
+                    )
+                    revBase = 0
+                }
+                for (linea in lineasNuevas) {
+                    db.insertOrThrow(
+                        "cierre_linea",
+                        null,
+                        ContentValues().apply {
+                            put("cierre_id", idCierre)
+                            put("persona_id", linea.personaId)
+                            put("persona_nombre", linea.nombre)
+                            put("platos", linea.platos)
+                        },
+                    )
+                }
+                encolarCambio(
+                    entidad = "cierre",
+                    entidadUuid = uuidFinal,
+                    operacion = "guardar",
+                    payload = Payloads.cierre(
+                        uuid = uuidFinal,
+                        baseRev = revBase.takeIf { it > 0 },
+                        borrado = false,
+                        datos = Payloads.datosCierre(
+                            cierre = Cierre(
+                                id = idCierre,
+                                fechaHoraReal = cierre.fechaHoraReal,
+                                fechaEfectiva = cierre.fechaEfectiva,
+                                totalPlatos = total,
+                                lineas = lineasNuevas,
+                                encargado = cierre.encargado,
+                                estado = cierre.estado,
+                                uuid = uuidFinal,
+                                rev = revBase,
+                            ),
+                            lineas = lineasNuevas,
+                            uuidPersona = { personaId -> uuidDePersona(db, personaId) },
+                        ),
+                    ),
+                    baseRev = revBase.takeIf { it > 0 },
+                )
+                aplicados++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return aplicados
+    }
+
     fun archivoBaseDatos(): File = appContext.getDatabasePath("aula21.db")
 
     fun cierres(): List<Cierre> {
