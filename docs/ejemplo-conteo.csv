@@ -1,0 +1,4 @@
+uuid_cierre;fecha_hora_real;fecha_efectiva;encargado;estado;persona;platos;total_cierre;uuid_persona
+cierre-2026-12-01;2026-12-01T18:30:00;2026-12-01;turno;contado;María;12;20;
+cierre-2026-12-01;2026-12-01T18:30:00;2026-12-01;turno;contado;Sergio;8;20;
+cierre-vacio;2026-12-02T18:30:00;2026-12-02;turno;contado;;0;0;

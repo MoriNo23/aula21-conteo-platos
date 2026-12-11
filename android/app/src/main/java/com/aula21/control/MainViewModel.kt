@@ -15,8 +15,14 @@ import com.aula21.control.data.ConflictoPendiente
 import com.aula21.control.data.DecisionConflicto
 import com.aula21.control.data.EstadoSync
 import com.aula21.control.data.FilaCierreRemota
+import com.aula21.control.data.CierreImportado
 import com.aula21.control.data.ImportadorBaseDatos
+import com.aula21.control.data.ImportadorConteo
+import com.aula21.control.data.ImportadorPersonal
+import com.aula21.control.data.PersonalImportado
 import com.aula21.control.data.Persona
+import com.aula21.control.data.VistaPreviaConteo
+import com.aula21.control.data.VistaPreviaPersonal
 import com.aula21.control.data.Repositorio
 import com.aula21.control.data.ResultadoSync
 import com.aula21.control.data.TurnoDelDia
@@ -57,6 +63,20 @@ class MainViewModel(
         private set
     var importacionPendiente by mutableStateOf<File?>(null)
         private set
+    var vistaPersonal by mutableStateOf<VistaPreviaPersonal?>(null)
+        private set
+    var erroresPersonal by mutableStateOf<List<String>>(emptyList())
+        private set
+    var importacionPersonalEnCurso by mutableStateOf(false)
+        private set
+    private var personalPendiente: List<PersonalImportado>? = null
+    var vistaConteo by mutableStateOf<VistaPreviaConteo?>(null)
+        private set
+    var erroresConteo by mutableStateOf<List<String>>(emptyList())
+        private set
+    var importacionConteoEnCurso by mutableStateOf(false)
+        private set
+    private var conteoPendiente: List<CierreImportado>? = null
     var turnoPorDia by mutableStateOf<Map<Int, Set<Long>>>(emptyMap())
         private set
     var turnosPorDia by mutableStateOf<Map<Int, Map<Long, TurnoDelDia>>>(emptyMap())
@@ -473,10 +493,163 @@ class MainViewModel(
         importacionPendiente = null
     }
 
-    private fun copiarRespaldo(uri: Uri): File {
+    fun seleccionarPersonalCsv(uri: Uri) {
+        if (importacionPersonalEnCurso || personalPendiente != null) return
+        importacionPersonalEnCurso = true
+        viewModelScope.launch {
+            try {
+                val texto = withContext(Dispatchers.IO) {
+                    val archivo = copiarArchivo(uri, 2L * 1024 * 1024, "personal")
+                    try {
+                        archivo.readText(Charsets.UTF_8)
+                    } finally {
+                        archivo.delete()
+                    }
+                }
+                val resultado = ImportadorPersonal.leer(texto)
+                if (resultado.errores.isNotEmpty()) {
+                    erroresPersonal = resultado.errores
+                    vistaPersonal = null
+                    personalPendiente = null
+                } else {
+                    val previa = recursos.mutex.withLock {
+                        withContext(Dispatchers.IO) { recursos.repositorio.vistaPreviaPersonal(resultado.filas) }
+                    }
+                    personalPendiente = resultado.filas
+                    vistaPersonal = previa
+                    erroresPersonal = emptyList()
+                }
+            } catch (e: Exception) {
+                mensaje = "No se pudo preparar la importación de personal: ${e.message ?: "error desconocido"}"
+            } finally {
+                importacionPersonalEnCurso = false
+            }
+        }
+    }
+
+    fun confirmarImportacionPersonal() {
+        val filas = personalPendiente ?: return
+        if (importacionPersonalEnCurso) return
+        importacionPersonalEnCurso = true
+        viewModelScope.launch {
+            try {
+                recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) { recursos.repositorio.importarPersonal(filas) }
+                }
+                personalPendiente = null
+                vistaPersonal = null
+                erroresPersonal = emptyList()
+                cargarTodo()
+                cargarTurnoSemanaAhora()
+                cargarTurnosAhora()
+                mensaje = "Personal importado"
+            } catch (e: Exception) {
+                mensaje = "No se pudo importar el personal: ${e.message ?: "error desconocido"}"
+            } finally {
+                importacionPersonalEnCurso = false
+            }
+        }
+    }
+
+    fun cancelarImportacionPersonal() {
+        if (importacionPersonalEnCurso) return
+        personalPendiente = null
+        vistaPersonal = null
+        erroresPersonal = emptyList()
+    }
+
+    fun seleccionarConteoCsv(uri: Uri) {
+        if (importacionConteoEnCurso || conteoPendiente != null) return
+        importacionConteoEnCurso = true
+        viewModelScope.launch {
+            try {
+                val texto = withContext(Dispatchers.IO) {
+                    val archivo = copiarArchivo(uri, 10L * 1024 * 1024, "conteo")
+                    try {
+                        archivo.readText(Charsets.UTF_8)
+                    } finally {
+                        archivo.delete()
+                    }
+                }
+                val resultado = ImportadorConteo.leer(texto)
+                if (resultado.errores.isNotEmpty()) {
+                    erroresConteo = resultado.errores
+                    vistaConteo = null
+                    conteoPendiente = null
+                } else {
+                    val previa = recursos.mutex.withLock {
+                        withContext(Dispatchers.IO) { recursos.repositorio.vistaPreviaConteo(resultado.cierres) }
+                    }
+                    conteoPendiente = resultado.cierres
+                    vistaConteo = previa.copy(advertencias = (resultado.advertencias + previa.advertencias).distinct())
+                    erroresConteo = emptyList()
+                }
+            } catch (e: Exception) {
+                mensaje = "No se pudo preparar la importación del conteo: ${e.message ?: "error desconocido"}"
+            } finally {
+                importacionConteoEnCurso = false
+            }
+        }
+    }
+
+    fun confirmarImportacionConteo() {
+        val filas = conteoPendiente ?: return
+        if (importacionConteoEnCurso) return
+        if (erroresConteo.isNotEmpty() || vistaConteo?.errores?.isNotEmpty() == true) return
+        importacionConteoEnCurso = true
+        viewModelScope.launch {
+            try {
+                recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) { recursos.repositorio.importarCierres(filas) }
+                }
+                conteoPendiente = null
+                vistaConteo = null
+                erroresConteo = emptyList()
+                cargarTodo()
+                mensaje = "Conteo importado"
+            } catch (e: Exception) {
+                mensaje = "No se pudo importar el conteo: ${e.message ?: "error desconocido"}"
+            } finally {
+                importacionConteoEnCurso = false
+            }
+        }
+    }
+
+    fun cancelarImportacionConteo() {
+        if (importacionConteoEnCurso) return
+        conteoPendiente = null
+        vistaConteo = null
+        erroresConteo = emptyList()
+    }
+
+    fun exportarConteoCsv(alCompartir: (File) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val archivo = recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val nombre = "aula21-conteo-" +
+                            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".csv"
+                        val destino = File(getApplication<Application>().cacheDir, nombre)
+                        val uuids = recursos.repositorio.personas().associate { it.id to it.uuid }
+                        val texto = ImportadorConteo.exportar(recursos.repositorio.cierres()) { uuids[it] }
+                        destino.writeText(texto, Charsets.UTF_8)
+                        destino
+                    }
+                }
+                alCompartir(archivo)
+            } catch (e: Exception) {
+                mensaje = "No se pudo exportar el conteo: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
+    private fun copiarRespaldo(uri: Uri): File =
+        copiarArchivo(uri, ImportadorBaseDatos.MAX_SIZE_BYTES, "importacion")
+
+    private fun copiarArchivo(uri: Uri, maxBytes: Long, prefijo: String): File {
         val destino = File(
             getApplication<Application>().cacheDir,
-            "importacion-${System.currentTimeMillis()}.db",
+            "$prefijo-${System.currentTimeMillis()}.db",
         )
         try {
             val entrada = getApplication<Application>().contentResolver.openInputStream(uri)
@@ -489,8 +662,8 @@ class MainViewModel(
                         val leidos = origen.read(buffer)
                         if (leidos < 0) break
                         total += leidos
-                        if (total > ImportadorBaseDatos.MAX_SIZE_BYTES) {
-                            throw IOException("El archivo supera el límite de 100 MB")
+                        if (total > maxBytes) {
+                            throw IOException("El archivo supera el límite de ${maxBytes / 1024 / 1024} MB")
                         }
                         salida.write(buffer, 0, leidos)
                     }

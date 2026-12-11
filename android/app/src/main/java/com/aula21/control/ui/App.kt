@@ -102,9 +102,11 @@ fun Aula21App() {
                 Pantalla.CIERRE -> CierreScreen(vm) { texto ->
                     compartirTexto(context, texto)
                 }
-                Pantalla.HISTORIAL -> HistorialScreen(vm) { texto ->
-                    compartirTexto(context, texto)
-                }
+                Pantalla.HISTORIAL -> HistorialScreen(
+                    vm = vm,
+                    alCompartir = { texto -> compartirTexto(context, texto) },
+                    alCompartirArchivo = { archivo -> compartirArchivo(context, archivo) },
+                )
                 Pantalla.CENA -> CenaScreen(
                     vm = cenaVm,
                     personas = vm.personas,

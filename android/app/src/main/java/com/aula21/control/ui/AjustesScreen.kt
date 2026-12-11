@@ -68,6 +68,11 @@ fun AjustesScreen(vm: MainViewModel) {
     ) { uri ->
         uri?.let { vm.seleccionarArchivoImportacion(it) }
     }
+    val selectorPersonalCsv = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let { vm.seleccionarPersonalCsv(it) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -99,6 +104,20 @@ fun AjustesScreen(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Agregar persona")
+            }
+        }
+
+        item {
+            OutlinedButton(
+                onClick = {
+                    selectorPersonalCsv.launch(arrayOf("text/csv", "text/plain", "*/*"))
+                },
+                enabled = !vm.importacionPersonalEnCurso && vm.vistaPersonal == null && vm.erroresPersonal.isEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (vm.importacionPersonalEnCurso) "Leyendo personal…" else "Importar personal CSV"
+                )
             }
         }
 
@@ -319,6 +338,65 @@ fun AjustesScreen(vm: MainViewModel) {
             onGuardar = { persona ->
                 vm.guardarPersona(persona)
                 dialogoAbierto = false
+            },
+        )
+    }
+
+    if (vm.vistaPersonal != null || vm.erroresPersonal.isNotEmpty()) {
+        val previa = vm.vistaPersonal
+        AlertDialog(
+            onDismissRequest = {
+                if (!vm.importacionPersonalEnCurso) vm.cancelarImportacionPersonal()
+            },
+            title = { Text("Importar personal CSV") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (vm.erroresPersonal.isNotEmpty()) {
+                        Text("Errores en el archivo:", fontWeight = FontWeight.Bold)
+                        vm.erroresPersonal.forEach { Text("• $it") }
+                    } else if (previa != null) {
+                        Text(
+                            "Sin cambios: ${previa.sinCambios}. Quien no esté en el archivo quedará Inactivo " +
+                                "y sin turnos ni días libres (su historial se conserva).",
+                        )
+                        if (previa.altas.isNotEmpty()) {
+                            Text("\nAltas:", fontWeight = FontWeight.Bold)
+                            previa.altas.forEach { Text("• $it") }
+                        }
+                        if (previa.cambios.isNotEmpty()) {
+                            Text("\nCambios:", fontWeight = FontWeight.Bold)
+                            previa.cambios.forEach { Text("• $it") }
+                        }
+                        if (previa.bajas.isNotEmpty()) {
+                            Text("\nBajas por ausencia:", fontWeight = FontWeight.Bold)
+                            previa.bajas.forEach { Text("• $it") }
+                        }
+                        if (previa.detalleTurnos.isNotEmpty()) {
+                            Text("\nTurnos:", fontWeight = FontWeight.Bold)
+                            previa.detalleTurnos.forEach { Text("• $it") }
+                        }
+                        if (previa.detalleLibres.isNotEmpty()) {
+                            Text("\nDías libres:", fontWeight = FontWeight.Bold)
+                            previa.detalleLibres.forEach { Text("• $it") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.confirmarImportacionPersonal() },
+                    enabled = !vm.importacionPersonalEnCurso && vm.erroresPersonal.isEmpty() && previa != null,
+                ) {
+                    Text(if (vm.importacionPersonalEnCurso) "Importando…" else "Importar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { vm.cancelarImportacionPersonal() },
+                    enabled = !vm.importacionPersonalEnCurso,
+                ) {
+                    Text("Cancelar")
+                }
             },
         )
     }

@@ -132,7 +132,7 @@ class CenaViewModelTest {
         assertFalse(vm.modoNocturno)
         assertFalse(vm.visibles.any { it.nombre == "Sergio" })
         assertTrue(vm.visibles.any { it.nombre == "administración" })
-        assertEquals(11, vm.totalIncluidos)
+        assertEquals(9, vm.totalIncluidos)
     }
 
     @Test
@@ -144,12 +144,12 @@ class CenaViewModelTest {
         assertTrue(vm.modoNocturno)
         assertEquals(
             setOf(
-                "María", "lyceth", "administración", "Kelly", "Jeremías", "Ender",
-                "Allan", "Carlos", "Anthony", "Gressy", "Margarito", "Yelimar",
+                "María", "administración", "Kelly", "Jeremías", "Ender",
+                "Carlos", "Anthony", "Gressy", "Margarito", "Yelimar",
             ),
             vm.visibles.map { it.nombre }.toSet(),
         )
-        assertEquals(11, vm.totalIncluidos)
+        assertEquals(9, vm.totalIncluidos)
     }
 
     @Test
@@ -164,7 +164,7 @@ class CenaViewModelTest {
         assertFalse(vm.visibles.any { it.nombre == "Sergio" })
         assertFalse(vm.visibles.any { it.nombre == "Gressy" })
         assertFalse(vm.visibles.any { it.nombre == "Yovanka" })
-        assertEquals(15, vm.totalIncluidos)
+        assertEquals(13, vm.totalIncluidos)
     }
 
     @Test

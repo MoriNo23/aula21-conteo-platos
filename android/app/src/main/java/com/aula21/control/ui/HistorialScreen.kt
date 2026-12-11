@@ -1,5 +1,7 @@
 package com.aula21.control.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -54,7 +56,11 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
+fun HistorialScreen(
+    vm: MainViewModel,
+    alCompartir: (String) -> Unit,
+    alCompartirArchivo: (java.io.File) -> Unit,
+) {
     var dialogo by remember { mutableStateOf(false) }
     var fechaTexto by remember { mutableStateOf("") }
     val conteosManuales = remember { mutableStateMapOf<Long, String>() }
@@ -67,6 +73,11 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
     var menuPersonas by remember { mutableStateOf(false) }
     var cierreEnCorreccion by remember { mutableStateOf<Cierre?>(null) }
     val conteosCorreccion = remember { mutableStateMapOf<Long, String>() }
+    val selectorConteoCsv = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let { vm.seleccionarConteoCsv(it) }
+    }
     val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
     val activos = vm.personas.filter { it.rol == ReglasCierre.ROL_MESERO && it.estado == ReglasCierre.ESTADO_ACTIVO }
     val lineas = activos.mapNotNull { persona ->
@@ -115,6 +126,28 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
                         ?: if (resumen.sinPlatos) "sin platos" else "sin datos",
                     Modifier.weight(1f),
                 )
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.exportarConteoCsv(alCompartirArchivo) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Exportar conteo CSV")
+                }
+                OutlinedButton(
+                    onClick = {
+                        selectorConteoCsv.launch(arrayOf("text/csv", "text/plain", "*/*"))
+                    },
+                    enabled = !vm.importacionConteoEnCurso && vm.vistaConteo == null && vm.erroresConteo.isEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        if (vm.importacionConteoEnCurso) "Leyendo conteo…" else "Importar conteo CSV"
+                    )
+                }
             }
         }
 
@@ -370,6 +403,59 @@ fun HistorialScreen(vm: MainViewModel, alCompartir: (String) -> Unit) {
             },
             dismissButton = {
                 TextButton(onClick = { cierreEnCorreccion = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+
+    if (vm.vistaConteo != null || vm.erroresConteo.isNotEmpty()) {
+        val previa = vm.vistaConteo
+        AlertDialog(
+            onDismissRequest = {
+                if (!vm.importacionConteoEnCurso) vm.cancelarImportacionConteo()
+            },
+            title = { Text("Importar conteo CSV") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (vm.erroresConteo.isNotEmpty()) {
+                        Text("Errores en el archivo:", fontWeight = FontWeight.Bold)
+                        vm.erroresConteo.forEach { Text("• $it") }
+                    } else if (previa != null) {
+                        Text("Sin cambios: ${previa.sinCambios}. Los cierres que no vienen en el archivo no se tocan.")
+                        if (previa.nuevos.isNotEmpty()) {
+                            Text("\nNuevos:", fontWeight = FontWeight.Bold)
+                            previa.nuevos.forEach { Text("• $it") }
+                        }
+                        if (previa.reemplazos.isNotEmpty()) {
+                            Text("\nA reemplazar:", fontWeight = FontWeight.Bold)
+                            previa.reemplazos.forEach { Text("• $it") }
+                        }
+                        if (previa.errores.isNotEmpty()) {
+                            Text("\nErrores:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            previa.errores.forEach { Text("• $it") }
+                        }
+                        if (previa.advertencias.isNotEmpty()) {
+                            Text("\nAdvertencias:", fontWeight = FontWeight.Bold)
+                            previa.advertencias.forEach { Text("• $it") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.confirmarImportacionConteo() },
+                    enabled = !vm.importacionConteoEnCurso && vm.erroresConteo.isEmpty() &&
+                        previa?.errores?.isEmpty() == true,
+                ) {
+                    Text(if (vm.importacionConteoEnCurso) "Importando…" else "Importar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { vm.cancelarImportacionConteo() },
+                    enabled = !vm.importacionConteoEnCurso,
+                ) {
                     Text("Cancelar")
                 }
             },

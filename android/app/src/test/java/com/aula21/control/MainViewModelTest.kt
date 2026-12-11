@@ -104,6 +104,66 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `preview de personal lista bajas antes de confirmar`() {
+        val vm = MainViewModel(context)
+        esperar { !vm.cargando }
+        val csv = File(context.cacheDir, "personal.csv").apply {
+            writeText("nombre;rol;estado\nMaría;Mesero;Activo\n")
+        }
+        val uri = Uri.parse("content://aula21.test/personal.csv")
+        shadowOf(context.contentResolver).registerInputStream(uri, csv.inputStream())
+
+        vm.seleccionarPersonalCsv(uri)
+        esperar { vm.vistaPersonal != null }
+
+        assertTrue(vm.vistaPersonal!!.bajas.contains("Sergio"))
+        assertEquals("Activo", vm.personas.first { it.nombre == "Sergio" }.estado)
+
+        vm.confirmarImportacionPersonal()
+        esperar { vm.vistaPersonal == null && !vm.importacionPersonalEnCurso }
+
+        assertEquals("Inactivo", vm.personas.first { it.nombre == "Sergio" }.estado)
+        assertEquals("Personal importado", vm.mensaje)
+    }
+
+    @Test
+    fun `exportar conteo crea el CSV y la previa muestra el reemplazo`() {
+        val vm = MainViewModel(context)
+        esperar { !vm.cargando }
+        val maria = vm.personas.first { it.nombre == "María" }
+        vm.recursos.repositorio.guardarCierre(
+            java.time.LocalDateTime.of(2026, 11, 22, 18, 30),
+            listOf(com.aula21.control.data.CierreLinea(maria.id, "María", 5)),
+        )
+        val original = vm.recursos.repositorio.cierres().single()
+
+        var exportado: File? = null
+        vm.exportarConteoCsv { exportado = it }
+        esperar { exportado != null }
+        assertTrue(exportado!!.readText().startsWith("\uFEFFuuid_cierre;"))
+        assertTrue(exportado!!.readText().contains(";María;5;5;"))
+
+        val csv = File(context.cacheDir, "conteo.csv").apply {
+            writeText(
+                "uuid_cierre;fecha_hora_real;fecha_efectiva;encargado;estado;persona;platos;total_cierre;uuid_persona\n" +
+                    "${original.uuid};2026-11-22T18:30;2026-11-22;turno;corregido;María;8;8;${maria.uuid}\n"
+            )
+        }
+        val uri = Uri.parse("content://aula21.test/conteo.csv")
+        shadowOf(context.contentResolver).registerInputStream(uri, csv.inputStream())
+
+        vm.seleccionarConteoCsv(uri)
+        esperar { vm.vistaConteo != null }
+        assertEquals(1, vm.vistaConteo!!.reemplazos.size)
+
+        vm.confirmarImportacionConteo()
+        esperar { vm.vistaConteo == null && !vm.importacionConteoEnCurso }
+
+        esperar { vm.cierres.singleOrNull()?.totalPlatos == 8 }
+        assertEquals("Conteo importado", vm.mensaje)
+    }
+
+    @Test
     fun `marcar turno semanal persiste y recarga`() {
         val vm = MainViewModel(context)
         esperar { !vm.cargando }

@@ -1,0 +1,4 @@
+nombre;rol;estado;alias;turno;turno_lun;turno_mar;turno_mie;turno_jue;turno_vie;turno_sab;turno_dom;libre_lun;libre_mar;libre_mie;libre_jue;libre_vie;libre_sab;libre_dom
+Sergio;Mesero;Activo;;diurno;ninguno;;;;;;;X
+Yelimar;Mantenimiento;Activo;;nocturno
+Anthony;Cocina;Activo;;nocturno

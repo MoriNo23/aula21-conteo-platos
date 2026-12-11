@@ -22,6 +22,30 @@ Reglas que aplica la app:
 - **Texto WhatsApp**: mismo formato que la planilla.
 - **Datos**: SQLite local (`aula21.db`); no requiere internet ni cuenta.
 
+### Importar y exportar por separado
+
+Hay tres herramientas que no se mezclan:
+
+1. **Base de datos (`.db`)** — Ajustes → Exportar/Importar base de datos. Respaldo
+   completo: reemplaza personal, cierres y turnos por los del archivo.
+2. **Personal CSV** — Ajustes → Importar personal CSV. Una fila por persona con
+   `nombre;rol;estado;alias`, turno base `diurno`/`nocturno` (con override por
+   día `turno_lun`…`turno_dom`, `ninguno` para excepciones) y días libres por
+   día de semana (`libre_lun`…`libre_dom` = `X`). El archivo manda completo:
+   quien no esté queda `Inactivo` sin turnos ni libres, con su historial
+   conservado. Antes de aplicar hay vista previa (altas, cambios, bajas).
+   Plantilla: `docs/plantilla-personal.csv`.
+3. **Conteo CSV** — Historial → Exportar/Importar conteo CSV. Una fila por
+   línea de cierre (`uuid_cierre;fecha_hora_real;fecha_efectiva;encargado;
+   estado;persona;platos;total_cierre;uuid_persona`). Sirve para corregir
+   cierres en LibreOffice y reimportarlos: reemplaza solo los cierres que
+   vienen en el archivo (con auditoría), sin tocar el personal ni borrar los
+   demás. Ejemplo: `docs/ejemplo-conteo.csv`.
+
+Ambos CSV se leen en UTF-8; el separador puede ser `;`, `,` o tab (en
+LibreOffice: Guardar como → CSV, UTF-8, separador `;`). Límites: personal
+2 MB, conteo 10 MB. Si el archivo tiene errores, no se escribe nada.
+
 ### Compilar e instalar
 
 ```bash
