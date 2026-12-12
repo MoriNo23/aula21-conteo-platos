@@ -38,7 +38,8 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // Sin keystore.properties (CI) el release queda sin firmar y así compila igual.
+            if (firmaRelease.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
