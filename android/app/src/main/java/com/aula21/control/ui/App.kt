@@ -35,7 +35,9 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.aula21.control.Actualizador
 import com.aula21.control.Aula21Container
+import com.aula21.control.DialogoActualizacion
 import com.aula21.control.CenaViewModel
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.DecisionConflicto
@@ -53,6 +55,7 @@ private enum class Pantalla(val etiqueta: String, val icono: ImageVector) {
 fun Aula21App() {
     val context = LocalContext.current
     val recursos = remember { Aula21Container(context.applicationContext) }
+    val actualizador = remember { Actualizador(context.applicationContext, "conteo") }
     val factory = viewModelFactory {
         initializer {
             MainViewModel(this[APPLICATION_KEY] as Application, recursos)
@@ -73,6 +76,10 @@ fun Aula21App() {
 
     LaunchedEffect(Unit) {
         vm.sincronizar()
+    }
+
+    LaunchedEffect(Unit) {
+        actualizador.buscar()
     }
 
     LaunchedEffect(vm.mensaje) {
@@ -132,6 +139,8 @@ fun Aula21App() {
             onAhoraNo = { vm.cerrarConflicto() },
         )
     }
+
+    DialogoActualizacion(actualizador)
 }
 
 private fun copiarTexto(context: Context, texto: String) {
