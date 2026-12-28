@@ -5,9 +5,11 @@ import com.aula21.control.data.Cierre
 import com.aula21.control.data.CierreLinea
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -62,6 +64,13 @@ fun medalla(puesto: Int): String = when (puesto) {
 fun formatearFechaTurno(fecha: LocalDate): String = fecha.format(FORMATO_LARGO)
 
 fun formatearFechaCorta(fecha: LocalDate): String = fecha.format(FORMATO_CORTO)
+
+/** `DatePickerState.selectedDateMillis` es medianoche UTC: convertir en UTC evita correr el día en zonas negativas. */
+fun fechaDeMillis(millis: Long): LocalDate =
+    Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+fun millisDeFecha(fecha: LocalDate): Long =
+    fecha.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 fun textoCierre(fecha: LocalDate, lineas: List<LineaConteo>): String {
     val total = lineas.sumOf { it.platos }

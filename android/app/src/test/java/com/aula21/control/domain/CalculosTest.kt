@@ -14,6 +14,12 @@ import java.time.LocalDateTime
 class CalculosTest {
 
     @Test
+    fun `fechaDeMillis conserva la fecha elegida en UTC`() {
+        val fecha = LocalDate.of(2026, 12, 23)
+        assertEquals(fecha, fechaDeMillis(millisDeFecha(fecha)))
+    }
+
+    @Test
     fun `el modo nocturno empieza a las 5 pm y dura hasta las 5 am`() {
         assertFalse(esModoNocturno(LocalDateTime.of(2026, 12, 8, 16, 59)))
         assertTrue(esModoNocturno(LocalDateTime.of(2026, 12, 8, 17, 0)))

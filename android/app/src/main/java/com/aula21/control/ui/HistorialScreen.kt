@@ -23,13 +23,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,6 +52,9 @@ import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.filtrarCierres
 import com.aula21.control.domain.lineasParaCorregir
 import com.aula21.control.domain.formatearFechaCorta
+import com.aula21.control.domain.fechaDeMillis
+import com.aula21.control.domain.formatearFechaTurno
+import com.aula21.control.domain.millisDeFecha
 import com.aula21.control.domain.medalla
 import com.aula21.control.domain.ranking
 import com.aula21.control.domain.resumenHistorial
@@ -62,7 +69,8 @@ fun HistorialScreen(
     alCompartirArchivo: (java.io.File) -> Unit,
 ) {
     var dialogo by remember { mutableStateOf(false) }
-    var fechaTexto by remember { mutableStateOf("") }
+    var fechaTurno by remember { mutableStateOf<LocalDate?>(null) }
+    var fechaCorreccion by remember { mutableStateOf<LocalDate?>(null) }
     val conteosManuales = remember { mutableStateMapOf<Long, String>() }
     var sinCopy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -78,7 +86,6 @@ fun HistorialScreen(
     ) { uri ->
         uri?.let { vm.seleccionarConteoCsv(it) }
     }
-    val fecha = runCatching { LocalDate.parse(fechaTexto.trim()) }.getOrNull()
     val activos = vm.personas.filter { it.rol == ReglasCierre.ROL_MESERO && it.estado == ReglasCierre.ESTADO_ACTIVO }
     val lineas = activos.mapNotNull { persona ->
         val platos = conteosManuales[persona.id]?.toIntOrNull() ?: 0
@@ -207,7 +214,7 @@ fun HistorialScreen(
         item {
             OutlinedButton(
                 onClick = {
-                    fechaTexto = ""
+                    fechaTurno = null
                     conteosManuales.clear()
                     sinCopy = false
                     error = null
@@ -236,6 +243,7 @@ fun HistorialScreen(
                 alCompartir = alCompartir,
                 onCorregir = {
                     cierreEnCorreccion = cierre
+                    fechaCorreccion = cierre.fechaEfectiva
                     conteosCorreccion.clear()
                     cierre.lineas.forEach { linea ->
                         conteosCorreccion[linea.personaId] = linea.platos.toString()
@@ -255,16 +263,13 @@ fun HistorialScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedTextField(
-                        value = fechaTexto,
-                        onValueChange = {
-                            fechaTexto = it
+                    CampoFecha(
+                        fecha = fechaTurno,
+                        etiqueta = "Fecha del turno",
+                        alElegir = {
+                            fechaTurno = it
                             error = null
                         },
-                        label = { Text("Fecha del turno") },
-                        placeholder = { Text("yyyy-MM-dd") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
                     )
 
                     error?.let { mensaje ->
@@ -305,12 +310,14 @@ fun HistorialScreen(
                         Text("No generar copy (ya lo envié a WhatsApp)")
                     }
 
-                    if (!sinCopy && fecha != null) {
-                        SelectionContainer {
-                            Text(
-                                textoCierre(fecha, lineas),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                    if (!sinCopy) {
+                        fechaTurno?.let {
+                            SelectionContainer {
+                                Text(
+                                    textoCierre(it, lineas),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
@@ -318,9 +325,9 @@ fun HistorialScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        val fecha = fechaTurno
                         when {
-                            fechaTexto.isBlank() -> error = "Escribe la fecha del turno"
-                            fecha == null -> error = "Usa el formato yyyy-MM-dd"
+                            fecha == null -> error = "Elige la fecha del turno"
                             lineas.isEmpty() -> error = "Ingresa al menos un plato"
                             else -> {
                                 vm.guardarCierreManual(
@@ -348,7 +355,7 @@ fun HistorialScreen(
         val lineasCorregidas = lineasParaCorregir(activos, cierre.lineas, conteosCorreccion)
         AlertDialog(
             onDismissRequest = { cierreEnCorreccion = null },
-            title = { Text("Corregir cierre del ${formatearFechaCorta(cierre.fechaEfectiva)}") },
+            title = { Text("Corregir cierre") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -357,6 +364,14 @@ fun HistorialScreen(
                     Text(
                         "Se guardará el valor anterior en auditoría. La fila original no se borra.",
                         style = MaterialTheme.typography.bodySmall,
+                    )
+                    CampoFecha(
+                        fecha = fechaCorreccion,
+                        etiqueta = "Fecha del cierre",
+                        alElegir = {
+                            fechaCorreccion = it
+                            error = null
+                        },
                     )
                     error?.let { mensaje ->
                         Text(mensaje, color = MaterialTheme.colorScheme.error)
@@ -393,7 +408,7 @@ fun HistorialScreen(
                         if (lineasCorregidas.isEmpty()) {
                             error = "Ingresa al menos un plato"
                         } else {
-                            vm.corregirCierre(cierre.id, cierre.fechaEfectiva, lineasCorregidas)
+                            vm.corregirCierre(cierre.id, fechaCorreccion ?: cierre.fechaEfectiva, lineasCorregidas)
                             cierreEnCorreccion = null
                         }
                     },
@@ -460,6 +475,50 @@ fun HistorialScreen(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CampoFecha(
+    fecha: LocalDate?,
+    etiqueta: String,
+    alElegir: (LocalDate) -> Unit,
+) {
+    var abierto by remember { mutableStateOf(false) }
+    val estado = rememberDatePickerState(
+        initialSelectedDateMillis = fecha?.let(::millisDeFecha),
+    )
+    OutlinedButton(
+        onClick = { abierto = true },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(fecha?.let { "$etiqueta: ${formatearFechaTurno(it)}" } ?: "Elegir ${etiqueta.lowercase()}")
+    }
+    if (abierto) {
+        DatePickerDialog(
+            onDismissRequest = { abierto = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        estado.selectedDateMillis?.let { millis ->
+                            alElegir(fechaDeMillis(millis))
+                        }
+                        abierto = false
+                    },
+                    enabled = estado.selectedDateMillis != null,
+                ) {
+                    Text("Aceptar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { abierto = false }) {
+                    Text("Cancelar")
+                }
+            },
+        ) {
+            DatePicker(state = estado, modifier = Modifier.verticalScroll(rememberScrollState()))
+        }
     }
 }
 
