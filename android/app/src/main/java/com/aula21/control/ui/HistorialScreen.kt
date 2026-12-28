@@ -76,8 +76,8 @@ fun HistorialScreen(
     var sinCopy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busqueda by remember { mutableStateOf("") }
-    var desdeTexto by remember { mutableStateOf("") }
-    var hastaTexto by remember { mutableStateOf("") }
+    var desde by remember { mutableStateOf<LocalDate?>(null) }
+    var hasta by remember { mutableStateOf<LocalDate?>(null) }
     var personaFiltro by remember { mutableStateOf<String?>(null) }
     var menuPersonas by remember { mutableStateOf(false) }
     var cierreEnCorreccion by remember { mutableStateOf<Cierre?>(null) }
@@ -101,8 +101,6 @@ fun HistorialScreen(
     }
 
     val resumen = resumenHistorial(vm.cierres, vm.ahora.toLocalDate())
-    val desde = runCatching { LocalDate.parse(desdeTexto.trim()) }.getOrNull()
-    val hasta = runCatching { LocalDate.parse(hastaTexto.trim()) }.getOrNull()
     val cierresFiltrados = filtrarCierres(vm.cierres, busqueda, desde, hasta, personaFiltro)
 
     LazyColumn(
@@ -169,22 +167,25 @@ fun HistorialScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = desdeTexto,
-                        onValueChange = { desdeTexto = it },
-                        label = { Text("Desde") },
-                        placeholder = { Text("yyyy-MM-dd") },
-                        singleLine = true,
+                    CampoFecha(
+                        fecha = desde,
+                        etiqueta = "Desde",
+                        alElegir = { desde = it },
                         modifier = Modifier.weight(1f),
+                        corta = true,
                     )
-                    OutlinedTextField(
-                        value = hastaTexto,
-                        onValueChange = { hastaTexto = it },
-                        label = { Text("Hasta") },
-                        placeholder = { Text("yyyy-MM-dd") },
-                        singleLine = true,
+                    CampoFecha(
+                        fecha = hasta,
+                        etiqueta = "Hasta",
+                        alElegir = { hasta = it },
                         modifier = Modifier.weight(1f),
+                        corta = true,
                     )
+                }
+                if (desde != null || hasta != null) {
+                    TextButton(onClick = { desde = null; hasta = null }) {
+                        Text("Quitar fechas")
+                    }
                 }
                 Box {
                     OutlinedButton(
@@ -506,6 +507,8 @@ private fun CampoFecha(
     fecha: LocalDate?,
     etiqueta: String,
     alElegir: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    corta: Boolean = false,
 ) {
     var abierto by remember { mutableStateOf(false) }
     val estado = rememberDatePickerState(
@@ -513,9 +516,13 @@ private fun CampoFecha(
     )
     OutlinedButton(
         onClick = { abierto = true },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     ) {
-        Text(fecha?.let { "$etiqueta: ${formatearFechaTurno(it)}" } ?: "Elegir ${etiqueta.lowercase()}")
+        Text(
+            fecha?.let {
+                "$etiqueta: ${if (corta) formatearFechaCorta(it) else formatearFechaTurno(it)}"
+            } ?: "Elegir ${etiqueta.lowercase()}",
+        )
     }
     if (abierto) {
         DatePickerDialog(
