@@ -122,12 +122,18 @@ fun CenaScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        persona.nombre,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
+                    Row(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            persona.nombre,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        rolDe(personas, personaId = persona.personaId)?.let { EtiquetaRol(it) }
+                    }
                     Checkbox(
                         checked = persona.incluida,
                         onCheckedChange = { vm.marcar(persona.personaId, it) },

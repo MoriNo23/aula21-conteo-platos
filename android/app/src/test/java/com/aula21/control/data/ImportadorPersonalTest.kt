@@ -65,4 +65,31 @@ class ImportadorPersonalTest {
         assertEquals("Activo", resultado.filas.single().estado)
         assertEquals("diurno", resultado.filas.single().turnos[1])
     }
+
+    @Test
+    fun `exportar y reimportar conserva personal turnos y libres`() {
+        val personas = listOf(
+            Persona(id = 1, nombre = "administración", rol = "Otro", estado = "Activo", esPseudo = true),
+            Persona(id = 2, nombre = "Ana", rol = "Mesero", estado = "Activo", alias = "ani"),
+            Persona(id = 3, nombre = "Beto", rol = "Cocina", estado = "Inactivo"),
+        )
+        val libres = mapOf(1 to setOf(2L), 3 to setOf(2L))
+        val turnos = (1..7).associateWith { dia ->
+            mapOf(2L to TurnoDelDia(2L, if (dia == 1) "nocturno" else "diurno", false))
+        }
+
+        val resultado = ImportadorPersonal.leer(ImportadorPersonal.exportar(personas, libres, turnos))
+
+        assertTrue(resultado.errores.toString(), resultado.errores.isEmpty())
+        assertEquals(listOf("Ana", "Beto"), resultado.filas.map { it.nombre })
+        val ana = resultado.filas.first { it.nombre == "Ana" }
+        assertEquals("ani", ana.alias)
+        assertEquals((1..7).toSet(), ana.turnos.keys)
+        assertEquals("nocturno", ana.turnos[1])
+        assertEquals("diurno", ana.turnos[2])
+        assertEquals(setOf(1, 3), ana.libres)
+        val beto = resultado.filas.first { it.nombre == "Beto" }
+        assertTrue(beto.turnos.isEmpty())
+        assertTrue(beto.libres.isEmpty())
+    }
 }

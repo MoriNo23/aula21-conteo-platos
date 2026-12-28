@@ -35,6 +35,11 @@ data class VistaPreviaPersonal(
  */
 object ImportadorPersonal {
 
+    private val DIAS = listOf("lun", "mar", "mie", "jue", "vie", "sab", "dom")
+
+    private val ENCABEZADO = listOf("nombre", "rol", "estado", "alias", "turno") +
+        DIAS.map { "turno_$it" } + DIAS.map { "libre_$it" }
+
     private val SUFIJOS_DIA: Map<String, Int> = mapOf(
         "lun" to 1, "lunes" to 1,
         "mar" to 2, "martes" to 2,
@@ -46,6 +51,35 @@ object ImportadorPersonal {
     )
 
     private val VALORES_LIBRE = setOf("", "x", "1", "si")
+
+    /** Exporta en el formato que lee [leer]: sin pseudo-personas ni turnos/libres en no activos. */
+    fun exportar(
+        personas: List<Persona>,
+        libresPorDia: Map<Int, Set<Long>>,
+        turnosPorDia: Map<Int, Map<Long, TurnoDelDia>>,
+    ): String {
+        val salida = StringBuilder()
+        salida.append('\uFEFF')
+        salida.append(Csv.linea(ENCABEZADO)).append('\n')
+        val ordenadas = personas.filterNot { it.esPseudo }
+            .sortedWith(compareBy<Persona> { it.nombre.lowercase(Locale.ROOT) }.thenBy { it.nombre })
+        for (persona in ordenadas) {
+            val activa = persona.estado == ReglasCierre.ESTADO_ACTIVO
+            val turnos = (1..7).map { dia ->
+                if (activa) turnosPorDia[dia]?.get(persona.id)?.tipo ?: "ninguno" else ""
+            }
+            val libres = (1..7).map { dia ->
+                if (activa && persona.id in libresPorDia[dia].orEmpty()) "X" else ""
+            }
+            salida.append(
+                Csv.linea(
+                    listOf(persona.nombre, persona.rol, persona.estado, persona.alias, "") +
+                        turnos + libres,
+                ),
+            ).append('\n')
+        }
+        return salida.toString()
+    }
 
     fun leer(texto: String): ResultadoPersonal {
         val filasCsv = Csv.leer(texto).filas

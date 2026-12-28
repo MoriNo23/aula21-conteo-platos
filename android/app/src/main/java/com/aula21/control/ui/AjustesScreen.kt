@@ -108,16 +108,26 @@ fun AjustesScreen(vm: MainViewModel) {
         }
 
         item {
-            OutlinedButton(
-                onClick = {
-                    selectorPersonalCsv.launch(arrayOf("text/csv", "text/plain", "*/*"))
-                },
-                enabled = !vm.importacionPersonalEnCurso && vm.vistaPersonal == null && vm.erroresPersonal.isEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    if (vm.importacionPersonalEnCurso) "Leyendo personal…" else "Importar personal CSV"
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        vm.exportarPersonalCsv { archivo -> compartirArchivo(context, archivo) }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Exportar personal CSV")
+                }
+                OutlinedButton(
+                    onClick = {
+                        selectorPersonalCsv.launch(arrayOf("text/csv", "text/plain", "*/*"))
+                    },
+                    enabled = !vm.importacionPersonalEnCurso && vm.vistaPersonal == null && vm.erroresPersonal.isEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        if (vm.importacionPersonalEnCurso) "Leyendo personal…" else "Importar personal CSV"
+                    )
+                }
             }
         }
 
@@ -172,11 +182,17 @@ fun AjustesScreen(vm: MainViewModel) {
                                         checked = persona.id in vm.turnoPorDia[dia].orEmpty(),
                                         onCheckedChange = { vm.marcarTurnoSemana(dia, persona.id, it) },
                                     )
-                                    Text(
-                                        persona.nombre,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                    Row(
                                         modifier = Modifier.weight(1f),
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            persona.nombre,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        EtiquetaRol(persona.rol)
+                                    }
                                     val turno = vm.turnosPorDia[dia]?.get(persona.id)?.tipo
                                     TextButton(
                                         onClick = {
@@ -314,16 +330,24 @@ fun AjustesScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            persona.nombre,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            persona.rol + if (persona.alias.isNotBlank()) " · alias: ${persona.alias}" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                persona.nombre,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            EtiquetaRol(persona.rol)
+                        }
+                        if (persona.alias.isNotBlank()) {
+                            Text(
+                                "alias: ${persona.alias}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     EtiquetaEstado(persona.estado)
                 }

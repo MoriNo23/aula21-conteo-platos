@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.aula21.control.MainViewModel
 import com.aula21.control.data.Cierre
+import com.aula21.control.data.Persona
 import com.aula21.control.domain.LineaConteo
 import com.aula21.control.domain.ReglasCierre
 import com.aula21.control.domain.filtrarCierres
@@ -202,7 +203,15 @@ fun HistorialScreen(
                         )
                         vm.cierres.flatMap { it.lineas }.map { it.nombre }.distinct().sorted().forEach { nombre ->
                             DropdownMenuItem(
-                                text = { Text(nombre) },
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(nombre)
+                                        rolDe(vm.personas, nombre = nombre)?.let { EtiquetaRol(it) }
+                                    }
+                                },
                                 onClick = { personaFiltro = nombre; menuPersonas = false },
                             )
                         }
@@ -240,6 +249,7 @@ fun HistorialScreen(
         items(cierresFiltrados, key = { it.id }) { cierre ->
             TarjetaCierre(
                 cierre = cierre,
+                personas = vm.personas,
                 alCompartir = alCompartir,
                 onCorregir = {
                     cierreEnCorreccion = cierre
@@ -282,11 +292,17 @@ fun HistorialScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                persona.nombre,
+                            Row(
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    persona.nombre,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                EtiquetaRol(persona.rol)
+                            }
                             OutlinedTextField(
                                 value = conteosManuales[persona.id] ?: "",
                                 onValueChange = { valor ->
@@ -382,11 +398,17 @@ fun HistorialScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                persona.nombre,
+                            Row(
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    persona.nombre,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                EtiquetaRol(persona.rol)
+                            }
                             OutlinedTextField(
                                 value = conteosCorreccion[persona.id] ?: "",
                                 onValueChange = { valor ->
@@ -552,6 +574,7 @@ private fun ResumenCard(titulo: String, valor: String, modifier: Modifier = Modi
 @Composable
 private fun TarjetaCierre(
     cierre: Cierre,
+    personas: List<Persona>,
     alCompartir: (String) -> Unit,
     onCorregir: () -> Unit,
 ) {
@@ -591,11 +614,17 @@ private fun TarjetaCierre(
             }
 
             for (linea in lineas) {
-                Text(
-                    "${medalla(linea.puesto)} ${linea.nombre} : ${linea.platos} " +
-                        if (linea.platos == 1) "plato" else "platos",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "${medalla(linea.puesto)} ${linea.nombre} : ${linea.platos} " +
+                            if (linea.platos == 1) "plato" else "platos",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    rolDe(personas, nombre = linea.nombre)?.let { EtiquetaRol(it) }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -196,11 +196,17 @@ private fun FilaConteo(persona: Persona, valor: String, onCambio: (String) -> Un
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    persona.nombre,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        persona.nombre,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    EtiquetaRol(persona.rol)
+                }
                 if (persona.alias.isNotBlank()) {
                     Text(
                         "alias: ${persona.alias}",

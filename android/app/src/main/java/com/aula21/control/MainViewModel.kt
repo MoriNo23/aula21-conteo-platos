@@ -643,6 +643,28 @@ class MainViewModel(
         }
     }
 
+    fun exportarPersonalCsv(alCompartir: (File) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val archivo = recursos.mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val nombre = "aula21-personal-" +
+                            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".csv"
+                        val destino = File(getApplication<Application>().cacheDir, nombre)
+                        val personas = recursos.repositorio.personas()
+                        val libres = recursos.repositorio.turnoSemana()
+                        val turnos = (1..7).associateWith { recursos.repositorio.turnosDelDia(it) }
+                        destino.writeText(ImportadorPersonal.exportar(personas, libres, turnos), Charsets.UTF_8)
+                        destino
+                    }
+                }
+                alCompartir(archivo)
+            } catch (e: Exception) {
+                mensaje = "No se pudo exportar el personal: ${e.message ?: "error desconocido"}"
+            }
+        }
+    }
+
     private fun copiarRespaldo(uri: Uri): File =
         copiarArchivo(uri, ImportadorBaseDatos.MAX_SIZE_BYTES, "importacion")
 
